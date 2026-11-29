@@ -196,8 +196,8 @@ the title are a pure function of the signals. They are in no digest: anyone can 
 
 A poster is a pure function of a garden: one piece gives the plant alone with its title and
 traits, several give a grid (up to 64, the largest kept) with the garden's totals. It is
-composed as palette indices, 576 × 768, with text in a 5 × 7 bitmap face, and printed at six
-times that: 3456 × 4608, which is 30 × 40 cm at about 293 dpi. It has a digest over its size
+composed as palette indices, 600 × 800, with text in a 5 × 7 bitmap face, and printed at six
+times that: 3600 × 4800, which is 30 × 40 cm at about 305 dpi. It has a digest over its size
 and pixels, so a preview and a printed file can be compared exactly.
 
 Nothing on a poster is free text: titles and figures are computed from the signals, the rest
