@@ -1,5 +1,5 @@
-import { assert } from "../errors";
-import type { RunSignals, SignalNode } from "../signals";
+import { assert } from "../../../errors";
+import type { RunSignals, SignalNode } from "../../../signals";
 
 export interface SignalTree {
   node: SignalNode;

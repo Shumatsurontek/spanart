@@ -1,4 +1,4 @@
-import { GRID } from "../limits";
+import { GRID } from "./grid";
 
 /** A GRID x GRID buffer of palette indices. Drawing outside the grid is clipped. */
 export class Canvas {

@@ -1,4 +1,4 @@
-import type { ToolClass } from "../adapters/genai";
+import type { ToolClass } from "../../../adapters/tool-class";
 
 /** Changing a colour changes the look but not pixelsDigest, so the palette has its own id. */
 export const PALETTE_ID = "dusk-16/0";

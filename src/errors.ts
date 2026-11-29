@@ -12,6 +12,7 @@ export type ErrorCode =
   | "TOO_DEEP"
   | "INVALID_SIGNALS"
   | "UNKNOWN_GRAMMAR"
+  | "UNKNOWN_SEASON"
   | "SESSION_PARSE"
   | "TOO_MANY_SESSION_LINES"
   | "TOO_MANY_TURNS"

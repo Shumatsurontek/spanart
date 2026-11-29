@@ -7,8 +7,8 @@
 //   - the moon is fuller the longer the run lasted; there are more stars the more tokens it used
 // Only positions (stars, moon, the bend of the stem, the soil) are seeded by the signals digest.
 
-import { GRID } from "../limits";
-import type { RunSignals, SignalNode } from "../signals";
+import { GRID } from "./grid";
+import type { RunSignals, SignalNode } from "../../../signals";
 import { BAYER4, Canvas } from "./canvas";
 import { C, TOOL_COLOR } from "./palette";
 import type { Prng } from "./prng";

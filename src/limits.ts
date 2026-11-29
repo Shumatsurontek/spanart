@@ -18,6 +18,3 @@ export const TIME_BUCKETS = 64;
 export const MAX_DUR_BUCKET = 23;
 /** Token bucket is floor(log2(tokens)), capped here (2^23 is about 8M tokens). */
 export const MAX_TOK_BUCKET = 23;
-
-/** Side of the square pixel grid. */
-export const GRID = 64;

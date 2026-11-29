@@ -13,8 +13,12 @@ bun run gallery           # every run x every grammar -> gallery/index.html
 bun test
 ```
 
-Iterating on a renderer: edit `src/render/<grammar>.ts`, run `bun run digest`, rerun
-`bun run gallery`, look. `bun test -u` re-records the golden pixel digests once a change is intended.
+Iterating on a renderer: edit `src/render/seasons/s<n>/<grammar>.ts`, run `bun run seasons`,
+rerun `bun run gallery`, look. `bun test -u` re-records the golden pixel digests once a change is intended.
+
+Seasons: only an open season may be edited. `bun run seasons --freeze <n>` freezes one; after
+that `bun run seasons`, the tests and the site build all refuse a tree where its code differs.
+A new look is a new directory `s<n+1>`, registered in `src/render/index.ts`.
 
 ## The page
 
@@ -85,6 +89,8 @@ bun run cli gallery fixtures data
 | `src/web/`, `web/` | the static page |
 | `src/signals.ts` | prune, fold, retry, quantize, bounds; the closed schema |
 | `src/canonical.ts`, `src/hash.ts` | JCS + sha256, the same in Bun and the browser |
-| `src/render/` | grammars, palette, prng, PNG |
+| `src/render/seasons/s<n>/` | one season: its grammars, palette, grid, prng; self-contained |
+| `src/render/index.ts`, `seasons.lock.json` | the season registry, and the lock that guards frozen seasons |
+| `src/render/png.ts` | PNG encoder (presentation, outside the seasons) |
 | `src/manifest.ts` | build and verify a piece |
 | `fixtures/generate.ts`, `fixtures/session.ts` | synthetic runs shaped like real exports and session logs |

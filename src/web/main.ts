@@ -2,13 +2,11 @@
 // signals and drawn without a single request carrying any of it.
 
 import { canonicalSignals } from "../canonical";
-import { decodeSignals, encodeSignals } from "../codec";
+import { decodePiece, encodePiece } from "../codec";
 import { SpanartError } from "../errors";
 import { RunReader, type RunSet } from "../input";
-import { GRID } from "../limits";
-import { type Piece, buildPiece, verifyPiece } from "../manifest";
-import type { Grammar } from "../render";
-import { PALETTE } from "../render/palette";
+import { type Piece, buildPiece, pieceImage, verifyPiece } from "../manifest";
+import { DEFAULT_SEASON, type Grammar, isFrozen, seasonOf } from "../render";
 import { encodePng } from "../render/png";
 import { type RunSignals, extractSignals } from "../signals";
 import { type Traits, describeTraits } from "../traits";
@@ -27,6 +25,7 @@ const LINK_ADAPTER = "unknown (opened from a link)";
 
 interface Shown {
   signals: RunSignals;
+  season: number;
   adapter: string;
   label: string;
 }
@@ -60,14 +59,15 @@ function report(statusId: string, error: unknown): void {
   throw error;
 }
 
-function paint(canvas: HTMLCanvasElement, pixels: Uint8Array): void {
-  canvas.width = GRID;
-  canvas.height = GRID;
+function paint(canvas: HTMLCanvasElement, piece: Piece): void {
+  const { pixels, width, height, palette } = pieceImage(piece);
+  canvas.width = width;
+  canvas.height = height;
   const context = canvas.getContext("2d");
   if (context === null) throw new Error("assertion failed: 2d canvas is available");
-  const image = context.createImageData(GRID, GRID);
+  const image = context.createImageData(width, height);
   for (let i = 0; i < pixels.length; i++) {
-    const [r, g, b] = PALETTE[pixels[i]!]!;
+    const [r, g, b] = palette[pixels[i]!]!;
     image.data.set([r, g, b, 255], i * 4);
   }
   context.putImageData(image, 0, 0);
@@ -94,15 +94,16 @@ function traitRows(traits: Traits): [string, string][] {
 
 function currentPiece(): { piece: Piece; traits: Traits; shown: Shown } {
   if (shown === null) throw new Error("assertion failed: a piece is shown before its buttons are used");
-  return { piece: buildPiece(shown.signals, grammar, shown.adapter), traits: describeTraits(shown.signals), shown };
+  return { piece: buildPiece(shown.signals, { season: shown.season, grammar, adapter: shown.adapter }), traits: describeTraits(shown.signals), shown };
 }
 
 function showPiece(next: Shown, fromLink: boolean): void {
   shown = next;
   const { piece, traits } = currentPiece();
-  paint(el<HTMLCanvasElement>("art"), piece.pixels);
+  paint(el<HTMLCanvasElement>("art"), piece);
   el("title").textContent = traits.title;
-  el("subtitle").textContent = next.label;
+  // An open season can still change its look; a frozen one never will.
+  el("subtitle").textContent = `${next.label} · season ${next.season}${isFrozen(next.season) ? "" : " (preview: its look may still change)"}`;
   el("pieceHeading").textContent = fromLink ? "A piece someone grew" : "Your piece";
 
   const list = el("traits");
@@ -130,9 +131,9 @@ function drawCard(piece: Piece, traits: Traits): HTMLCanvasElement {
   const context = card.getContext("2d");
   if (context === null) throw new Error("assertion failed: 2d canvas is available");
   const art = document.createElement("canvas");
-  paint(art, piece.pixels);
+  paint(art, piece);
 
-  const artSide = GRID * CARD_ART_SCALE;
+  const artSide = seasonOf(piece.manifest.season).grid * CARD_ART_SCALE;
   const margin = (CARD_HEIGHT - artSide) / 2;
   context.fillStyle = "#0b0c1e";
   context.fillRect(0, 0, CARD_WIDTH, CARD_HEIGHT);
@@ -211,11 +212,11 @@ function showRuns(set: RunSet): void {
     } else {
       const signals = tile.signals;
       const thumb = document.createElement("canvas");
-      paint(thumb, buildPiece(signals, "growth", set.adapter).pixels);
+      paint(thumb, buildPiece(signals, { season: DEFAULT_SEASON, grammar: "growth", adapter: set.adapter }));
       caption.textContent = `${tile.id} · ${describeTraits(signals).title}`;
       button.append(thumb);
       button.addEventListener("click", () => {
-        showPiece({ signals, adapter: set.adapter, label: tile.id }, false);
+        showPiece({ signals, season: DEFAULT_SEASON, adapter: set.adapter, label: tile.id }, false);
         el("pieceSection").scrollIntoView({ behavior: "smooth" });
       });
     }
@@ -225,7 +226,7 @@ function showRuns(set: RunSet): void {
   el("gallerySection").hidden = set.runs.length < 2;
 
   const largest = drawable.reduce((best, tile) => (tile.signals!.nodes.length > best.signals!.nodes.length ? tile : best));
-  showPiece({ signals: largest.signals!, adapter: set.adapter, label: largest.id }, false);
+  showPiece({ signals: largest.signals!, season: DEFAULT_SEASON, adapter: set.adapter, label: largest.id }, false);
   setStatus("status", `${drawable.length} of ${tiles.length} runs drawn. Nothing left your browser.`);
 }
 
@@ -252,7 +253,9 @@ function openLink(): void {
   const match = /^#s=(.+)$/.exec(location.hash);
   if (match === null) return;
   try {
-    showPiece({ signals: decodeSignals(match[1]!), adapter: LINK_ADAPTER, label: "Opened from a link" }, true);
+    const ref = decodePiece(match[1]!);
+    grammar = ref.grammar;
+    showPiece({ signals: ref.signals, season: seasonOf(ref.season).id, adapter: LINK_ADAPTER, label: "Opened from a link" }, true);
     setStatus("status", "");
     el("gallerySection").hidden = true;
     count("link_opened");
@@ -325,7 +328,7 @@ function wire(): void {
   }
   el("downloadPng").addEventListener("click", () => {
     const { piece } = currentPiece();
-    download("spanart.png", new Blob([new Uint8Array(encodePng(piece.pixels, PNG_SCALE))], { type: "image/png" }));
+    download("spanart.png", new Blob([new Uint8Array(encodePng(pieceImage(piece), PNG_SCALE))], { type: "image/png" }));
     count("png");
   });
   el("downloadCard").addEventListener("click", () => {
@@ -338,7 +341,8 @@ function wire(): void {
   });
   el("copyLink").addEventListener("click", async () => {
     try {
-      const url = `${location.origin}${location.pathname}#s=${encodeSignals(currentPiece().shown.signals)}`;
+      const { shown: current } = currentPiece();
+      const url = `${location.origin}${location.pathname}#s=${encodePiece({ signals: current.signals, season: current.season, grammar })}`;
       await navigator.clipboard.writeText(url);
       setStatus("status", "Link copied. It redraws this piece for anyone who opens it.");
       count("link_copied");

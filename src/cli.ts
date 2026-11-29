@@ -1,11 +1,11 @@
 import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { canonicalSignals } from "./canonical";
-import { encodeSignals } from "./codec";
+import { encodePiece } from "./codec";
 import { SpanartError } from "./errors";
 import { type RunSet, readRuns, selectRun } from "./input";
-import { buildPiece, verifyPiece } from "./manifest";
-import { GRAMMARS, type Grammar, isGrammar } from "./render";
+import { type PieceSpec, buildPiece, pieceImage, verifyPiece } from "./manifest";
+import { DEFAULT_SEASON, GRAMMARS, type Grammar, isGrammar, seasonOf } from "./render";
 import { encodePng } from "./render/png";
 import { type RunSignals, extractSignals } from "./signals";
 import { describeTraits } from "./traits";
@@ -17,7 +17,7 @@ piece per turn) or OTLP trace JSON lines from the Collector (one piece per trace
 
   list <file>                                   runs in a file, with their reduced size
   extract <file> --run <id> [--out f]           canonical signals of one run
-  render <file> --run <id> [--grammar growth|quilt] [--scale 16] [--out dir]
+  render <file> --run <id> [--grammar growth|quilt] [--season n] [--scale 16] [--out dir]
   link <file> --run <id>                        permalink fragment that redraws the piece
   verify <manifest.json> <signals.json>         recompute a piece and compare digests
   gallery <file-or-dir>... [--out dir]          contact sheet: every run x every grammar
@@ -55,6 +55,11 @@ function grammarFlag(flags: Map<string, string>): Grammar {
   const grammar = flags.get("grammar") ?? "growth";
   if (!isGrammar(grammar)) throw new SpanartError("UNKNOWN_GRAMMAR", `"${grammar}", expected one of ${GRAMMARS.join(", ")}`);
   return grammar;
+}
+
+function seasonFlag(flags: Map<string, string>): number {
+  const value = flags.get("season");
+  return seasonOf(value === undefined ? DEFAULT_SEASON : Number(value)).id;
 }
 
 function load(file: string): RunSet {
@@ -96,18 +101,19 @@ function extract(file: string, flags: Map<string, string>): void {
 
 function renderCommand(file: string, flags: Map<string, string>): void {
   const { signals, adapter } = signalsOfRun(file, flags);
-  const piece = buildPiece(signals, grammarFlag(flags), adapter);
+  const spec: PieceSpec = { season: seasonFlag(flags), grammar: grammarFlag(flags), adapter };
+  const piece = buildPiece(signals, spec);
   const outDir = flags.get("out") ?? "out";
   mkdirSync(outDir, { recursive: true });
   writeFileSync(join(outDir, "signals.json"), canonicalSignals(signals));
   writeFileSync(join(outDir, "manifest.json"), `${JSON.stringify(piece.manifest, null, 2)}\n`);
-  writeFileSync(join(outDir, "art.png"), encodePng(piece.pixels, Number(flags.get("scale") ?? DEFAULT_SCALE)));
+  writeFileSync(join(outDir, "art.png"), encodePng(pieceImage(piece), Number(flags.get("scale") ?? DEFAULT_SCALE)));
   console.log(`${describe(signals)}\n${JSON.stringify(piece.manifest, null, 2)}\nwrote ${outDir}/{art.png,manifest.json,signals.json}`);
 }
 
 function link(file: string, flags: Map<string, string>): void {
   const { signals } = signalsOfRun(file, flags);
-  console.log(`#s=${encodeSignals(signals)}`);
+  console.log(`#s=${encodePiece({ signals, season: seasonFlag(flags), grammar: grammarFlag(flags) })}`);
 }
 
 function verify(manifestFile: string, signalsFile: string): void {
@@ -146,8 +152,8 @@ function gallery(paths: string[], flags: Map<string, string>): void {
         continue; // stray non-agent traces (e.g. a lone MCP client span) are expected in real captures
       }
       const images = GRAMMARS.map((grammar) => {
-        const piece = buildPiece(signals, grammar, set.adapter);
-        const png = Buffer.from(encodePng(piece.pixels, 1)).toString("base64");
+        const piece = buildPiece(signals, { season: DEFAULT_SEASON, grammar, adapter: set.adapter });
+        const png = Buffer.from(encodePng(pieceImage(piece), 1)).toString("base64");
         return `<figure><img src="data:image/png;base64,${png}" alt="${grammar}"><figcaption>${grammar} ${piece.manifest.pixelsDigest.slice(0, 10)}</figcaption></figure>`;
       });
       cards.push(

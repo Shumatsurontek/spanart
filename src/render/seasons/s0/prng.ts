@@ -1,4 +1,4 @@
-import { assert } from "../errors";
+import { assert } from "../../../errors";
 
 /**
  * sfc32, seeded from the signals digest. 32-bit integer arithmetic only, so every

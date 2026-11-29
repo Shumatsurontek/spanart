@@ -108,12 +108,27 @@ The schema is closed: an unknown field is an error. Integers and enums only.
 - `signalsDigest` = sha256 of the RFC 8785 (JCS) serialization of `RunSignals`.
 - `pixelsDigest` = sha256 of the 64×64 buffer of palette indices, row-major.
   The PNG is a presentation; its bytes depend on the zlib build and are not hashed.
-- `rendererDigest` = sha256 of the renderer's source files and the limits.
+- `rendererDigest` = sha256 of the source files of the season that drew the piece (§7).
 
-## 7. Rendering
+## 7. Rendering and seasons
 
-`render(signals, grammar)` is a pure function to a 64×64 buffer over a 16-colour palette.
+`render(signals, season, grammar)` is a pure function to a buffer of palette indices.
 Integer arithmetic only. Randomness comes from sfc32 seeded with `signalsDigest`.
+
+The look is allowed to evolve, by **seasons**. A season is a self-contained renderer: its
+grammars, palette, grid and every constant that can change a pixel live in one directory
+(`src/render/seasons/s<n>/`) and are shared with no other season.
+
+- Within a season the same signals and grammar always give the same pixels.
+- A season is **open** while its look is still being worked on, then **frozen**. A frozen
+  season's code never changes again: `seasons.lock.json` records its digest, and the test
+  suite and the build refuse a tree where it differs.
+- A piece names its season, in its manifest and in its permalink. It is always redrawn by
+  that season, never by the latest. A build that does not know the season refuses the piece.
+- Once a season is closed to new pieces, its look can no longer be produced. That is the
+  only scarcity the protocol offers, and it holds because frozen code is public and pinned.
+
+Season 0 is the open preview season: 64×64, 16 colours, with the two grammars below.
 
 | Grammar | Reading |
 | --- | --- |
@@ -126,19 +141,22 @@ Palette index 14 (red) is reserved for failures in both grammars.
 
 ```json
 {
-  "protocol": "spanart/0", "adapter": "claude-code/0", "grammar": "growth",
+  "protocol": "spanart/0", "adapter": "claude-code/0", "season": 0, "grammar": "growth",
   "palette": "dusk-16/0", "grid": 64,
   "signalsDigest": "0x…", "rendererDigest": "0x…", "pixelsDigest": "0x…"
 }
 ```
 
-`verify(manifest, signals)` validates the signals, recomputes the three digests and
-reports every mismatch.
+`verify(manifest, signals)` validates the signals, redraws the piece in the manifest's
+season, recomputes the three digests and reports every mismatch. A piece from an open season
+stops verifying when that season's code changes; that is what "preview" means.
 
 ## 9. Permalink and traits
 
-A permalink is the signals themselves, in the URL fragment: six bytes per node (plus a
-varint for a retry), deflated, base64url, behind a one-character format version. The
+A permalink is the piece itself, in the URL fragment: the season, the grammar, then the
+signals at six bytes per node (plus a varint for a retry), deflated, base64url, behind a
+one-character format version. Format `0`, from before seasons, carries signals only and is
+read as season 0. The
 fragment never reaches a server; the page decodes it, validates it like any other signals
 and redraws the piece. Measured on the same 1,701 turns: median 67 characters, longest 1,099.
 Limit 4,096.

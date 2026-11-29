@@ -3,7 +3,7 @@ import { CANARY, FIXTURES } from "../fixtures/generate";
 import { SessionBuilder, sessionFixture } from "../fixtures/session";
 import { MAX_TURNS, SESSION_ADAPTER_ID, parseSession } from "../src/adapters/claude-code";
 import { canonicalSignals, signalsDigest } from "../src/canonical";
-import { decodeSignals, encodeSignals, MAX_PERMALINK_CHARS } from "../src/codec";
+import { decodePiece, encodePiece, MAX_PERMALINK_CHARS } from "../src/codec";
 import { SpanartError, type ErrorCode } from "../src/errors";
 import { RunReader, readRuns, selectRun } from "../src/input";
 import { extractSignals } from "../src/signals";
@@ -127,26 +127,36 @@ describe("permalink codec", () => {
 
   test("round trip keeps the digest, so the link redraws the same piece", () => {
     for (const signals of everySignals()) {
-      const decoded = decodeSignals(encodeSignals(signals));
-      expect(decoded).toEqual(signals);
-      expect(signalsDigest(decoded)).toBe(signalsDigest(signals));
+      for (const grammar of ["growth", "quilt"] as const) {
+        const decoded = decodePiece(encodePiece({ signals, season: 3, grammar }));
+        expect(decoded).toEqual({ signals, season: 3, grammar });
+        expect(signalsDigest(decoded.signals)).toBe(signalsDigest(signals));
+      }
     }
   });
 
   test("links are short and URL-safe", () => {
     for (const signals of everySignals()) {
-      const link = encodeSignals(signals);
+      const link = encodePiece({ signals, season: 0, grammar: "growth" });
       expect(link).toMatch(/^[A-Za-z0-9_-]+$/);
       expect(link.length).toBeLessThan(1000);
     }
   });
 
   test("a damaged or hostile link is rejected, never half-decoded", () => {
-    const link = encodeSignals(everySignals()[1]!);
-    expectCode(() => decodeSignals(`9${link.slice(1)}`), "PERMALINK_DECODE");
-    expectCode(() => decodeSignals(link.slice(0, link.length - 6)), "PERMALINK_DECODE");
-    expectCode(() => decodeSignals("0!!!"), "PERMALINK_DECODE");
-    expectCode(() => decodeSignals(`0${"A".repeat(MAX_PERMALINK_CHARS)}`), "PERMALINK_TOO_LONG");
+    const link = encodePiece({ signals: everySignals()[1]!, season: 0, grammar: "growth" });
+    expectCode(() => decodePiece(`9${link.slice(1)}`), "PERMALINK_DECODE");
+    expectCode(() => decodePiece(link.slice(0, link.length - 6)), "PERMALINK_DECODE");
+    expectCode(() => decodePiece("1!!!"), "PERMALINK_DECODE");
+    expectCode(() => decodePiece(`1${"A".repeat(MAX_PERMALINK_CHARS)}`), "PERMALINK_TOO_LONG");
+    expectCode(() => encodePiece({ signals: everySignals()[0]!, season: 256, grammar: "growth" }), "UNKNOWN_SEASON");
+  });
+
+  test("a link made before seasons existed still opens, as season 0", () => {
+    // Produced by the first public commit for turn 1 of the session fixture.
+    const legacy = "0Y-BmYOBjsGcQBDLY-RXZWNnZGRTZ2IGkIAMPuzD_QnZuYVmQrKwyv6I4j7IhAxOQY2gNVMpibQ2U4LK25wcA";
+    const signals = extractSignals(parseSession(sessionFixture())[0]!.spans);
+    expect(decodePiece(legacy)).toEqual({ signals, season: 0, grammar: "growth" });
   });
 });
 

@@ -1,12 +1,12 @@
 // Grammar "quilt": a run is a tablet of glyphs, one tile per node, read as a snake
 // (left to right, then right to left). The glyph is the kind, the colour is the tool
 // class, the ground is the depth, a red frame is a failure, a dashed frame is a retry.
-// Tiles shrink as the run grows, so MAX_NODES always fits.
+// Tiles shrink as the run grows, so MAX_NODES_DRAWN always fits.
 
-import type { Kind } from "../adapters/genai";
-import { assert } from "../errors";
-import { GRID, MAX_NODES } from "../limits";
-import type { RunSignals, SignalNode } from "../signals";
+import type { Kind } from "../../../adapters/genai";
+import { assert } from "../../../errors";
+import { GRID, MAX_NODES_DRAWN } from "./grid";
+import type { RunSignals, SignalNode } from "../../../signals";
 import { Canvas } from "./canvas";
 import { C, TOOL_COLOR } from "./palette";
 
@@ -20,7 +20,7 @@ const TIERS: readonly Tier[] = [
   { maxNodes: 16, tileW: 16, tileH: 16 },
   { maxNodes: 64, tileW: 8, tileH: 8 },
   { maxNodes: 256, tileW: 4, tileH: 4 },
-  { maxNodes: MAX_NODES, tileW: 2, tileH: 4 },
+  { maxNodes: MAX_NODES_DRAWN, tileW: 2, tileH: 4 },
 ];
 
 const GLYPHS: Record<Kind, readonly string[]> = {
@@ -85,7 +85,7 @@ function smallTile(canvas: Canvas, node: SignalNode, x: number, y: number, w: nu
 export function renderQuilt(signals: RunSignals): Uint8Array {
   const count = signals.nodes.length;
   const tier = TIERS.find((candidate) => count <= candidate.maxNodes);
-  assert(tier !== undefined, "validated signals never exceed MAX_NODES");
+  assert(tier !== undefined, "validated signals never exceed MAX_NODES_DRAWN");
   const columns = GRID / tier.tileW;
   const rows = GRID / tier.tileH;
 

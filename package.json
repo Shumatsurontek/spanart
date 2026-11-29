@@ -9,9 +9,9 @@
     "gallery": "bun run src/cli.ts gallery fixtures --out gallery",
     "test": "bun test",
     "typecheck": "tsc --noEmit",
-    "digest": "bun run scripts/renderer-digest.ts",
     "build:web": "bun run scripts/build-web.ts",
-    "serve": "python3 -m http.server 4173 --bind 127.0.0.1 --directory site"
+    "serve": "python3 -m http.server 4173 --bind 127.0.0.1 --directory site",
+    "seasons": "bun run scripts/seasons.ts"
   },
   "dependencies": {
     "@noble/hashes": "^2.4.0",

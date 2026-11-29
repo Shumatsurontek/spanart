@@ -1,10 +1,14 @@
 import { zlibSync } from "fflate";
 import { assert } from "../errors";
-import { GRID } from "../limits";
-import { PALETTE } from "./palette";
+import type { Rgb } from "./season";
 
 // The PNG is a presentation of the piece. Its bytes depend on the deflate library, so the
 // identity of a piece is pixelsDigest (the index buffer), never a hash of this file.
+// That is also why this encoder lives outside the seasons.
+
+const MAX_SCALE = 64;
+/** Widest or tallest image written, after scaling. */
+const MAX_SIDE = 8192;
 
 const CRC_TABLE = new Uint32Array(256).map((_, n) => {
   let c = n;
@@ -28,30 +32,42 @@ function chunk(type: string, data: Uint8Array): Uint8Array {
   return out;
 }
 
-/** Indexed-colour PNG, each grid pixel repeated scale x scale (nearest neighbour). */
-export function encodePng(pixels: Uint8Array, scale: number): Uint8Array {
-  assert(pixels.length === GRID * GRID, "pixel buffer covers the grid");
-  assert(Number.isInteger(scale) && scale >= 1 && scale <= 64, "scale is an integer in 1..64");
-  const side = GRID * scale;
+export interface IndexedImage {
+  /** Palette indices, row-major. */
+  pixels: Uint8Array;
+  width: number;
+  height: number;
+  palette: readonly Rgb[];
+}
+
+/** Indexed-colour PNG, each pixel repeated scale x scale (nearest neighbour). */
+export function encodePng(image: IndexedImage, scale: number): Uint8Array {
+  const { pixels, width, height, palette } = image;
+  assert(pixels.length === width * height, "pixel buffer covers the image");
+  assert(palette.length > 0 && palette.length <= 256, "an indexed PNG holds 1 to 256 colours");
+  assert(Number.isInteger(scale) && scale >= 1 && scale <= MAX_SCALE, "scale is an integer in 1..64");
+  const outWidth = width * scale;
+  const outHeight = height * scale;
+  assert(outWidth <= MAX_SIDE && outHeight <= MAX_SIDE, "scaled image fits the size bound");
 
   const header = new Uint8Array(13);
   const headerView = new DataView(header.buffer);
-  headerView.setUint32(0, side);
-  headerView.setUint32(4, side);
+  headerView.setUint32(0, outWidth);
+  headerView.setUint32(4, outHeight);
   header[8] = 8; // bit depth
   header[9] = 3; // indexed colour
 
-  const raw = new Uint8Array(side * (side + 1));
-  for (let y = 0; y < side; y++) {
-    const rowStart = y * (side + 1); // byte 0 of each row is the filter type, 0 = none
-    const sourceRow = Math.floor(y / scale) * GRID;
-    for (let x = 0; x < side; x++) raw[rowStart + 1 + x] = pixels[sourceRow + Math.floor(x / scale)]!;
+  const raw = new Uint8Array(outHeight * (outWidth + 1));
+  for (let y = 0; y < outHeight; y++) {
+    const rowStart = y * (outWidth + 1); // byte 0 of each row is the filter type, 0 = none
+    const sourceRow = Math.floor(y / scale) * width;
+    for (let x = 0; x < outWidth; x++) raw[rowStart + 1 + x] = pixels[sourceRow + Math.floor(x / scale)]!;
   }
 
   const parts = [
     Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a),
     chunk("IHDR", header),
-    chunk("PLTE", Uint8Array.from(PALETTE.flat())),
+    chunk("PLTE", Uint8Array.from(palette.flat())),
     chunk("IDAT", zlibSync(raw, { level: 9 })),
     chunk("IEND", new Uint8Array(0)),
   ];

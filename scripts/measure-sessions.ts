@@ -4,7 +4,7 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { encodeSignals } from "../src/codec";
+import { encodePiece } from "../src/codec";
 import { SpanartError } from "../src/errors";
 import { readRuns } from "../src/input";
 import { extractSignals } from "../src/signals";
@@ -41,7 +41,7 @@ for (const file of files) {
     try {
       const signals = extractSignals(run.spans);
       nodeCounts.push(signals.nodes.length);
-      linkLengths.push(encodeSignals(signals).length);
+      linkLengths.push(encodePiece({ signals, season: 0, grammar: "growth" }).length);
       bump("ok");
     } catch (error) {
       if (!(error instanceof SpanartError)) throw error;

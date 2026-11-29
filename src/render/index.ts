@@ -1,36 +1,53 @@
-import { signalsDigest } from "../canonical";
+import lock from "../../seasons.lock.json";
 import { SpanartError } from "../errors";
 import type { RunSignals } from "../signals";
-import { RENDERER_DIGEST } from "./digest.generated";
-import { renderGrowth } from "./growth";
-import { Prng } from "./prng";
-import { renderQuilt } from "./quilt";
+import { GRAMMARS, type Grammar, type Season } from "./season";
+import { season0 } from "./seasons/s0";
 
-export const GRAMMARS = ["growth", "quilt"] as const;
-export type Grammar = (typeof GRAMMARS)[number];
+export { GRAMMARS, type Grammar, type Season };
+
+const SEASONS: ReadonlyMap<number, Season> = new Map([[season0.id, season0]]);
+
+/** The season new pieces are drawn in. */
+export const DEFAULT_SEASON = 0;
+
+interface LockEntry {
+  digest: string;
+  frozen: boolean;
+}
+const LOCK: Record<string, LockEntry> = lock;
 
 export function isGrammar(value: string): value is Grammar {
   return (GRAMMARS as readonly string[]).includes(value);
 }
 
-/** Pure: the same signals and grammar give the same palette-index buffer, on any machine. */
-export function render(signals: RunSignals, grammar: Grammar): Uint8Array {
-  switch (grammar) {
-    case "growth":
-      return renderGrowth(signals, new Prng(signalsDigest(signals)));
-    case "quilt":
-      return renderQuilt(signals);
-    default:
-      throw new SpanartError("UNKNOWN_GRAMMAR", String(grammar satisfies never));
-  }
+/** A piece from a season this build does not know is refused, never drawn with another season. */
+export function seasonOf(id: number): Season {
+  const season = SEASONS.get(id);
+  if (season === undefined) throw new SpanartError("UNKNOWN_SEASON", `season ${id} is not in this version of spanart`);
+  return season;
+}
+
+/** Pure within a season: the same signals and grammar give the same palette-index buffer. */
+export function render(signals: RunSignals, grammar: Grammar, season: number): Uint8Array {
+  return seasonOf(season).render(signals, grammar);
+}
+
+function lockEntry(season: number): LockEntry {
+  const entry = LOCK[String(seasonOf(season).id)];
+  if (entry === undefined) throw new Error(`assertion failed: season ${season} is in seasons.lock.json (run bun run seasons)`);
+  return entry;
 }
 
 /**
- * Hash of every source file that can change a pixel. A piece names the renderer by this
- * hash, so a silent renderer edit cannot pass verify. It is generated at build time
- * (scripts/renderer-digest.ts) because a browser cannot read source files; a test fails
- * when the constant no longer matches the sources.
+ * Hash of every source file of the season, read from seasons.lock.json (a browser cannot
+ * read source files). A piece names its renderer by this hash; tests fail when the lock
+ * no longer matches the sources.
  */
-export function rendererDigest(): string {
-  return RENDERER_DIGEST;
+export function rendererDigest(season: number): string {
+  return lockEntry(season).digest;
+}
+
+export function isFrozen(season: number): boolean {
+  return lockEntry(season).frozen;
 }
