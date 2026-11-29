@@ -1,8 +1,9 @@
 // What a poster costs to make and ship, read from Prodigi's quote endpoint (API v5).
 // A quote creates nothing and charges nothing.
 //
-//   1. Put your key in .env.local (gitignored), never in a chat or a commit:
-//        PRODIGI_API_KEY=sandbox_...
+//   1. Put the key from Prodigi's SANDBOX dashboard in .env.local (gitignored), never in a
+//      chat or a commit. With or without the sandbox_ prefix, as the dashboard shows it:
+//        PRODIGI_API_KEY=...
 //   2. bun run scripts/prodigi-quote.ts                       candidate 3:4 posters, default countries
 //      bun run scripts/prodigi-quote.ts --sku GLOBAL-XXX-12X16 --countries FR,DE,US
 //      bun run scripts/prodigi-quote.ts --search poster       list catalogue matches and their SKUs
@@ -46,13 +47,17 @@ function flag(name: string): string | undefined {
 }
 const dryRun = process.argv.includes("--dry-run");
 
+/**
+ * The key to send. Prodigi's v5 API expects `sandbox_<key>`; the sandbox dashboard may show
+ * the key without that prefix, so it is added when missing. A live key is never used here:
+ * a quote is harmless in either mode, but this script has no reason to hold one.
+ */
 function apiKey(): string {
-  const key = process.env.PRODIGI_API_KEY ?? "";
   if (dryRun) return "sandbox_dry_run";
+  const key = (process.env.PRODIGI_API_KEY ?? "").trim();
   if (key === "") throw new Error("PRODIGI_API_KEY is not set. Put it in .env.local (see the top of this file).");
-  // A quote is harmless in either mode, but this script has no reason to hold a live key.
-  if (!key.startsWith("sandbox_")) throw new Error("PRODIGI_API_KEY must be a sandbox key (it starts with sandbox_).");
-  return key;
+  if (key.startsWith("live_")) throw new Error("PRODIGI_API_KEY is a live key. Use the key from the sandbox dashboard.");
+  return key.startsWith("sandbox_") ? key : `sandbox_${key}`;
 }
 
 /** Calls the API. Returns the parsed body, or the error type when the API refuses. */
@@ -68,6 +73,10 @@ async function call(method: "GET" | "POST", path: string, body?: unknown): Promi
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
   const parsed = (await response.json().catch(() => ({}))) as { data?: unknown; type?: unknown; message?: unknown };
+  if (response.status === 401) {
+    // Said once, clearly: every other line of output would otherwise be the same refusal.
+    throw new Error("Prodigi refused the key (401). Check it is the sandbox key, copied whole, and that the account has API access to v5.");
+  }
   if (!response.ok) return { ok: false, reason: `${response.status} ${typeof parsed.type === "string" ? parsed.type : ""} ${typeof parsed.message === "string" ? parsed.message : ""}`.trim() };
   return { ok: true, data: parsed.data };
 }
