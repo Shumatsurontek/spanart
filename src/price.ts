@@ -15,7 +15,8 @@ import { SpanartError } from "./errors";
 import { type SizeName, describeTraits } from "./traits";
 
 const SINGLE_PRICE_USDC: Record<SizeName, number> = { Sprout: 35, Sapling: 35, Tree: 45, Elder: 59, Grove: 79 };
-const GARDEN_PRICE_USDC = 59;
+/** As much as the dearest single plant: adding a plant to a Grove must not make its poster cheaper. */
+const GARDEN_PRICE_USDC = 79;
 
 export interface Price {
   /** Whole USDC, for display. */

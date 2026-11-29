@@ -241,7 +241,7 @@ function plant(modelSteps: number, toolsEach = 1): RunSignals {
 const pieces = showcaseSignals().slice(0, 3);
 const garden = encodeGarden({ season: 0, pieces });
 const single = (signals: RunSignals) => encodeGarden({ season: 0, pieces: [signals] });
-const GARDEN_UNITS = 59_000_000n;
+const GARDEN_UNITS = 79_000_000n;
 
 /** The printer's callbacks are unsigned; only the token in the address lets them in. */
 function printerCallback(event: unknown, token = CALLBACK_TOKEN): Request {
@@ -267,16 +267,16 @@ describe("an order", () => {
     expect(quote).toEqual({
       orderId: "id-3",
       posterDigest: composePoster({ season: 0, pieces }, "session").digest,
-      usdc: 59,
-      units: "59000000",
+      usdc: 79,
+      units: "79000000",
       tier: "Garden",
       chainId: 84532,
       token: USDC,
       payTo: MERCHANT,
-      message: "spanart order id-3\n59 USDC on Base for one printed poster.",
+      message: "spanart order id-3\n79 USDC on Base for one printed poster.",
     });
     const order = world.order("id-3");
-    expect(order).toMatchObject({ state: "created", kind: "session", attempts: 0, createdBlock: HEAD.toString(), amountUnits: "59000000", amountUsdc: 59 });
+    expect(order).toMatchObject({ state: "created", kind: "session", attempts: 0, createdBlock: HEAD.toString(), amountUnits: "79000000", amountUsdc: 79 });
     // Unpaid, it is forgotten after a day, address included.
     expect(world.kv.ttl.get("order:id-3")).toBe(24 * 60 * 60);
   });
@@ -287,7 +287,8 @@ describe("an order", () => {
     const quoted = [];
     for (const signals of sizes) quoted.push((await world.quote(single(signals), "session")).usdc);
     expect(quoted).toEqual([35, 35, 45, 59, 79]);
-    expect(priceOf({ season: 0, pieces: [plant(1, 0), showcaseSignals()[0]!] })).toEqual({ usdc: 59, units: 59_000_000n, tier: "Garden" });
+    // A garden costs as much as the dearest plant: adding a Sprout to a Grove saves nothing.
+    expect(priceOf({ season: 0, pieces: [plant(1, 0), showcaseSignals()[0]!] })).toEqual({ usdc: 79, units: 79_000_000n, tier: "Garden" });
   });
 
   test("keeps the delivery address encrypted, and nothing else personal", async () => {
@@ -335,7 +336,7 @@ describe("the paying wallet", () => {
 
   test("a signature that is not this wallet's, or for another order, is refused", async () => {
     const signature = `0x${"5e".repeat(65)}`;
-    world.chain.signatures.add(`${WALLET}|spanart order other\n59 USDC on Base for one printed poster.|${signature}`);
+    world.chain.signatures.add(`${WALLET}|spanart order other\n79 USDC on Base for one printed poster.|${signature}`);
     for (const body of [{ orderId, address: WALLET, signature }, { orderId, address: STRANGER, signature }]) {
       const response = await world.post("/intent", body);
       expect([response.status, await response.json()]).toEqual([400, { error: "BAD_SIGNATURE" }]);
@@ -445,7 +446,7 @@ describe("a payment", () => {
 
     test("it is short, even by the price of the tier below", async () => {
       await world.sign(orderId);
-      world.pay(TX, 45_000_000n);
+      world.pay(TX, 59_000_000n);
       await refused("UNDERPAID");
       world.pay(TX_2, GARDEN_UNITS - 1n);
       const response = await world.confirm(orderId, TX_2);
@@ -491,7 +492,7 @@ describe("a payment", () => {
 
   test("more than the price, or the price in two transfers of one transaction, pays", async () => {
     await world.sign(orderId);
-    world.chain.mine(TX, [transferLog(WALLET, MERCHANT, 30_000_000n), transferLog(WALLET, MERCHANT, 30_000_000n)]);
+    world.chain.mine(TX, [transferLog(WALLET, MERCHANT, 40_000_000n), transferLog(WALLET, MERCHANT, 40_000_000n)]);
     world.chain.head += 5n;
     expect(await (await world.confirm(orderId)).json()).toEqual({ state: "submitted" });
   });
@@ -664,7 +665,7 @@ describe("when something fails after payment", () => {
     expect(await listed.json()).toEqual({ orders: [{ id: orderId, reason: "printer_refused_422" }] });
     const detail = (await (await world.call(new Request(`https://orders.test/admin/order/${orderId}`, { headers: ADMIN }))).json()) as { order: Record<string, unknown>; shipping: unknown };
     expect(detail.shipping).toMatchObject({ name: BUYER.name, line1: BUYER.line1, country: "FR" });
-    expect(detail.order).toMatchObject({ id: orderId, payer: WALLET, txHash: TX, amountUsdc: 59 });
+    expect(detail.order).toMatchObject({ id: orderId, payer: WALLET, txHash: TX, amountUsdc: 79 });
     expect(detail.order.shipping).toBeUndefined();
     expect((await world.call(new Request("https://orders.test/admin/order/gone", { headers: ADMIN }))).status).toBe(404);
   });
