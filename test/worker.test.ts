@@ -8,7 +8,7 @@ import { priceOf } from "../src/price";
 import { type RunSignals, extractSignals } from "../src/signals";
 import { describeTraits } from "../src/traits";
 import { type ChainLog, type ChainReader, type ChainReceipt, type Transfer, chainOf, transfersIn, verifyPayment } from "../worker/src/chain";
-import type { BucketLike, Deps, Env, KvLike } from "../worker/src/env";
+import type { Deps, Env, KvLike } from "../worker/src/env";
 import { SWEEP_GRACE_BLOCKS, handle, orderMessage, sweep } from "../worker/src/server";
 import { type Ledger, PaymentLedger, durableLedger } from "../worker/src/ledger";
 import { MAX_FULFIL_ATTEMPTS, type Order } from "../worker/src/orders";
@@ -23,7 +23,8 @@ const NOW = 1_800_000_000_000;
 const BUYER = { name: "Ada Example", email: "ada@example.test", line1: "1 Rue de Test", city: "Paris", postalCode: "75001", country: "fr" };
 
 // Synthetic addresses. None of them is anyone's wallet.
-const USDC = chainOf("84532")!.token;
+// The tests run on Base itself, with the printer's sandbox: real prices, nothing printed.
+const USDC = chainOf("8453")!.token;
 const MERCHANT = `0x${"aa".repeat(20)}`;
 const WALLET = `0x${"b1".repeat(20)}`;
 const STRANGER = `0x${"c2".repeat(20)}`;
@@ -37,30 +38,27 @@ const ADDRESS_KEY = btoa(String.fromCharCode(...new Uint8Array(32)));
 
 class FakeKv implements KvLike {
   readonly values = new Map<string, string>();
+  /** Binary values (the print files), kept apart so the text ones stay easy to read in tests. */
+  readonly bytes = new Map<string, Uint8Array>();
   readonly ttl = new Map<string, number | undefined>();
-  async get(key: string) {
-    return this.values.get(key) ?? null;
+  get(key: string): Promise<string | null>;
+  get(key: string, type: "arrayBuffer"): Promise<ArrayBuffer | null>;
+  async get(key: string, type?: "arrayBuffer"): Promise<string | ArrayBuffer | null> {
+    if (type === undefined) return this.values.get(key) ?? null;
+    const value = this.bytes.get(key);
+    return value === undefined ? null : (new Uint8Array(value).buffer as ArrayBuffer);
   }
-  async put(key: string, value: string, options?: { expirationTtl?: number }) {
-    this.values.set(key, value);
+  async put(key: string, value: string | Uint8Array, options?: { expirationTtl?: number }) {
+    if (typeof value === "string") this.values.set(key, value);
+    else this.bytes.set(key, value);
     this.ttl.set(key, options?.expirationTtl);
   }
   async delete(key: string) {
     this.values.delete(key);
+    this.bytes.delete(key);
   }
   async list({ prefix, limit }: { prefix: string; limit: number }) {
     return { keys: [...this.values.keys()].filter((name) => name.startsWith(prefix)).slice(0, limit).map((name) => ({ name })) };
-  }
-}
-
-class FakeBucket implements BucketLike {
-  readonly objects = new Map<string, Uint8Array>();
-  async put(key: string, value: Uint8Array) {
-    this.objects.set(key, value);
-  }
-  async get(key: string) {
-    const value = this.objects.get(key);
-    return value === undefined ? null : { arrayBuffer: async () => new Uint8Array(value).buffer as ArrayBuffer };
   }
 }
 
@@ -72,7 +70,7 @@ function transferLog(from: string, to: string, units: bigint, token = USDC): Cha
 
 /** A chain that holds what the test puts on it. */
 class FakeChain implements ChainReader {
-  id = 84532;
+  id = 8453;
   head = HEAD;
   down = false;
   readonly receipts = new Map<string, ChainReceipt>();
@@ -135,7 +133,6 @@ interface Call {
 /** A network where the chain and the printer answer what the test tells them to. */
 class FakeWorld {
   readonly kv = new FakeKv();
-  readonly bucket = new FakeBucket();
   readonly chain = new FakeChain();
   readonly ledger = new FakeLedger();
   readonly calls: Call[] = [];
@@ -150,14 +147,13 @@ class FakeWorld {
 
   readonly env: Env = {
     ORDERS: this.kv,
-    ARTWORK: this.bucket,
     // The ledger is injected through `deps`; the binding itself is exercised in its own tests.
     LEDGER: { idFromName: () => "payments", get: () => ({ fetch: async () => new Response("unused", { status: 500 }) }) },
     PRODIGI_API_KEY: "test_not_a_real_key",
     PRODIGI_CALLBACK_TOKEN: CALLBACK_TOKEN,
     ADDRESS_KEY,
     ADMIN_TOKEN: "admin-test-token",
-    CHAIN_ID: "84532",
+    CHAIN_ID: "8453",
     RPC_URL: "https://rpc.test",
     PAY_TO: MERCHANT,
     MIN_CONFIRMATIONS: "3",
@@ -270,7 +266,7 @@ describe("an order", () => {
       usdc: 79,
       units: "79000000",
       tier: "Garden",
-      chainId: 84532,
+      chainId: 8453,
       token: USDC,
       payTo: MERCHANT,
       message: "spanart order id-3\n79 USDC on Base for one printed poster.",
@@ -325,6 +321,32 @@ describe("an order", () => {
   });
 });
 
+describe("on a test network", () => {
+  const testnet = () => {
+    const other = new FakeWorld();
+    other.env.CHAIN_ID = "84532";
+    other.chain.id = 84532;
+    return other;
+  };
+
+  test("a poster costs a hundredth, in the test network's own USDC, and that amount pays", async () => {
+    const other = testnet();
+    const quote = await other.quote(garden);
+    expect(quote).toMatchObject({ usdc: 0.79, units: "790000", chainId: 84532, token: chainOf("84532")!.token, message: `spanart order ${quote.orderId}\n0.79 USDC on Base for one printed poster.` });
+    await other.sign(quote.orderId);
+    other.pay(TX, 790_000n, { token: chainOf("84532")!.token });
+    expect(await (await other.confirm(quote.orderId)).json()).toEqual({ state: "submitted" });
+  });
+
+  test("the hundredth is exact for every price, and never applies on Base", () => {
+    for (const signals of [plant(1, 0), plant(12), showcaseSignals()[2]!, showcaseSignals()[0]!]) {
+      const real = priceOf({ season: 0, pieces: [signals] });
+      expect(priceOf({ season: 0, pieces: [signals] }, true).units * 100n).toBe(real.units);
+    }
+    expect(priceOf({ season: 0, pieces }, false).units).toBe(GARDEN_UNITS);
+  });
+});
+
 describe("the paying wallet", () => {
   test("signs for the order, and only its transfer can pay", async () => {
     expect(await (await world.sign(orderId)).json()).toEqual({ state: "created" });
@@ -363,7 +385,9 @@ describe("a payment", () => {
     expect([response.status, await response.json()]).toEqual([200, { state: "submitted" }]);
     expect(world.order(orderId)).toMatchObject({ state: "submitted", printOrderId: "ord_print_1", attempts: 1, txHash: TX });
 
-    const png = world.bucket.objects.get(`orders/${orderId}.png`)!;
+    const png = world.kv.bytes.get(`artwork:${orderId}`)!;
+    // The file is kept a month for the printer, not for ever.
+    expect(world.kv.ttl.get(`artwork:${orderId}`)).toBe(30 * 24 * 60 * 60);
     const view = new DataView(png.buffer, png.byteOffset);
     expect([view.getUint32(16), view.getUint32(20)]).toEqual([3600, 4800]);
 
@@ -789,12 +813,14 @@ describe("a deployment mistake stops the server before it takes an order", () =>
   });
 
   test("test money against the live printer", async () => {
-    await broken({ PRODIGI_BASE_URL: "https://api.prodigi.com/v4.0" });
+    await broken({ CHAIN_ID: "84532", PRODIGI_BASE_URL: "https://api.prodigi.com/v4.0" }, (other) => {
+      other.chain.id = 84532;
+    });
   });
 
   test("an endpoint that serves another chain than the one configured", async () => {
     await broken({}, (other) => {
-      other.chain.id = 8453;
+      other.chain.id = 84532;
     });
   });
 

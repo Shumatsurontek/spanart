@@ -16,13 +16,10 @@ cpu_ms = 30000
 [triggers]
 crons = ["*/5 * * * *"]
 
+# Orders, and the print files (about 100 KB each) while the printer may still fetch them.
 [[kv_namespaces]]
 binding = "ORDERS"
 id = "REPLACE_WITH_KV_NAMESPACE_ID"
-
-[[r2_buckets]]
-binding = "ARTWORK"
-bucket_name = "spanart-artwork"
 
 # Decides which order a transaction paid for (src/ledger.ts).
 [[durable_objects.bindings]]

@@ -8,7 +8,7 @@
 // poster on screen, at the price it showed, in the real USDC of a chain it knows, before the
 // wallet is asked for anything.
 
-import { CHAINS } from "../chains";
+import { CHAINS, type Chain } from "../chains";
 import { type GardenRef, encodeGarden } from "../codec";
 import { type Poster, type PosterKind, posterPieces } from "../poster";
 import { type Price, priceOf } from "../price";
@@ -135,23 +135,25 @@ async function follow(orderId: string, txHash: string, statusId: string): Promis
 /** The order server's quote, once the page has checked it against what it showed. */
 interface Quote {
   orderId: string;
-  chainId: string;
-  token: string;
+  chain: Chain;
+  /** What this page computes the poster to cost on that chain. The quote had to equal it. */
+  price: Price;
   payTo: string;
   message: string;
 }
 
-function checkedQuote(result: { status: number; answer: Record<string, unknown> }, poster: Poster, price: Price): Quote {
+function checkedQuote(result: { status: number; answer: Record<string, unknown> }, poster: Poster, garden: GardenRef): Quote {
   const { orderId, posterDigest, units, chainId, token, payTo, message } = result.answer;
   if (result.status !== 200 || typeof orderId !== "string") throw new Stop(`The order could not be started (${reason(result)}).`);
   // The server would print a different sheet than the one on screen.
   if (posterDigest !== poster.digest) throw new Stop("The order server would print a different poster than this preview. Reload the page and try again.");
   const chain = CHAINS[String(chainId)];
-  const realToken = chain !== undefined && typeof token === "string" && token.toLowerCase() === chain.usdc.toLowerCase();
-  if (!realToken || units !== price.units.toString() || typeof payTo !== "string" || typeof message !== "string" || !message.includes(orderId)) {
-    throw new Stop("The order server's answer does not match this page (price, network or token). Reload the page and try again.");
-  }
-  return { orderId, chainId: String(chainId), token: chain.usdc, payTo, message };
+  const mismatch = new Stop("The order server's answer does not match this page (price, network or token). Reload the page and try again.");
+  if (chain === undefined || typeof token !== "string" || token.toLowerCase() !== chain.usdc.toLowerCase()) throw mismatch;
+  // A test network has its own, smaller prices; the page computes them too.
+  const price = priceOf(garden, chain.testnet);
+  if (units !== price.units.toString() || typeof payTo !== "string" || typeof message !== "string" || !message.includes(orderId)) throw mismatch;
+  return { orderId, chain, price, payTo, message };
 }
 
 /** The price of the poster of these pieces, as the order server will quote it. */
@@ -168,7 +170,6 @@ export async function placeOrder(garden: GardenRef, kind: PosterKind, poster: Po
   const say = (text: string) => setStatus(statusId, text);
   // Only the pieces the poster shows are sent; the server redraws the same sheet from them.
   const shownGarden = { season: garden.season, pieces: posterPieces(garden) };
-  const price = priceOf(shownGarden);
   let sentHash: string | null = null;
   let orderId: string | null = null;
   /** True while the wallet has the transfer: an error then does not tell whether it was sent. */
@@ -179,9 +180,8 @@ export async function placeOrder(garden: GardenRef, kind: PosterKind, poster: Po
 
     say("Preparing your order…");
     count("order_click");
-    const quote = checkedQuote(await api("/order", { garden: encodeGarden(shownGarden), kind, shipping }), poster, price);
+    const { chain, price, ...quote } = checkedQuote(await api("/order", { garden: encodeGarden(shownGarden), kind, shipping }), poster, shownGarden);
     orderId = quote.orderId;
-    const chain = CHAINS[quote.chainId]!;
     remember({ orderId, startedAt: Date.now() });
 
     await useChain(wallet.provider, chain);
@@ -190,12 +190,12 @@ export async function placeOrder(garden: GardenRef, kind: PosterKind, poster: Po
     const intent = await api("/intent", { orderId, address, signature });
     if (intent.status !== 200) throw new Stop(`The signature was not accepted (${reason(intent)}).`);
 
-    const balance = await tokenBalance(wallet.provider, quote.token, address);
+    const balance = await tokenBalance(wallet.provider, chain.usdc, address);
     if (balance < price.units) throw new Stop(`This wallet holds ${(Number(balance) / 1e6).toFixed(2)} USDC on ${chain.name}; the poster is ${price.usdc} USDC.`);
 
     say(`Confirm the payment of ${price.usdc} USDC in your wallet${chain.testnet ? " (test network: no real money, no real print)" : ""}.`);
     paying = true;
-    sentHash = await sendToken(wallet.provider, address, quote.token, quote.payTo, price.units);
+    sentHash = await sendToken(wallet.provider, address, chain.usdc, quote.payTo, price.units);
     paying = false;
     remember({ orderId, startedAt: Date.now(), txHash: sentHash });
     await follow(orderId, sentHash, statusId);

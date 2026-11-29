@@ -26,8 +26,7 @@ const PAY_TO = `0x${"aa".repeat(20)}`;
 const started = Date.now();
 const token = chainOf(CHAIN_ID)!.token;
 
-const kv = new Map<string, string>();
-const artwork = new Map<string, Uint8Array>();
+const kv = new Map<string, string | Uint8Array>();
 const receipts = new Map<string, ChainReceipt>();
 const claims = new Map<string, string>();
 const head = () => 1_000n + BigInt(Math.floor((Date.now() - started) / BLOCK_MS));
@@ -50,17 +49,15 @@ const chain: ChainReader = {
 
 const env: Env = {
   ORDERS: {
-    get: async (key) => kv.get(key) ?? null,
+    // Text and binary values share one map here; the server asks for each by its own type.
+    get: (async (key: string, type?: "arrayBuffer") => {
+      const value = kv.get(key);
+      if (value === undefined) return null;
+      return type === undefined ? (value as string) : (new Uint8Array(value as Uint8Array).buffer as ArrayBuffer);
+    }) as Env["ORDERS"]["get"],
     put: async (key, value) => void kv.set(key, value),
     delete: async (key) => void kv.delete(key),
     list: async ({ prefix, limit }) => ({ keys: [...kv.keys()].filter((name) => name.startsWith(prefix)).slice(0, limit).map((name) => ({ name })) }),
-  },
-  ARTWORK: {
-    put: async (key, value) => void artwork.set(key, value),
-    get: async (key) => {
-      const value = artwork.get(key);
-      return value === undefined ? null : { arrayBuffer: async () => new Uint8Array(value).buffer as ArrayBuffer };
-    },
   },
   LEDGER: { idFromName: () => "payments", get: () => ({ fetch: async () => new Response("unused", { status: 500 }) }) },
   PRODIGI_API_KEY: "test_dev",

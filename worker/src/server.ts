@@ -23,7 +23,7 @@ import { priceOf } from "../../src/price";
 import { encodePng } from "../../src/render/png";
 import { type Transfer, type Verdict, chainOf, isAddress, isTxHash, verifyPayment } from "./chain";
 import type { Deps, Env } from "./env";
-import { MAX_FULFIL_ATTEMPTS, type Order, clearOpen, flagAttention, listAttention, listOpen, loadOrder, markOpen, saveOrder } from "./orders";
+import { MAX_FULFIL_ATTEMPTS, type Order, clearOpen, flagAttention, listAttention, listOpen, loadArtwork, loadOrder, markOpen, saveArtwork, saveOrder } from "./orders";
 import { createPrintOrder, readPrintOrder } from "./prodigi";
 import { ProviderError, type ShippingAddress, sameString } from "./shared";
 import { seal, unseal } from "./vault";
@@ -43,7 +43,7 @@ const PRODIGI_SANDBOX = "https://api.sandbox.prodigi.com/";
  * The settings this server cannot run safely without. A wrong one is a deployment mistake,
  * not something a request can fix, so it stops everything before any order is taken.
  */
-function chainConfig(env: Env): { token: string; minConfirmations: bigint; logRange: bigint } {
+function chainConfig(env: Env): { token: string; testnet: boolean; minConfirmations: bigint; logRange: bigint } {
   const chain = chainOf(env.CHAIN_ID);
   const whole = (value: string) => /^[1-9]\d{0,6}$/.test(value);
   if (chain === null) throw new Error(`assertion failed: CHAIN_ID ${env.CHAIN_ID} is a chain this server knows`);
@@ -51,7 +51,7 @@ function chainConfig(env: Env): { token: string; minConfirmations: bigint; logRa
   if (!whole(env.MIN_CONFIRMATIONS) || !whole(env.LOG_RANGE_BLOCKS)) throw new Error("assertion failed: MIN_CONFIRMATIONS and LOG_RANGE_BLOCKS are positive whole numbers");
   // Test money must never buy a real print.
   if (chain.testnet && !env.PRODIGI_BASE_URL.startsWith(PRODIGI_SANDBOX)) throw new Error("assertion failed: a test network is used with the printer's sandbox only");
-  return { token: chain.token, minConfirmations: BigInt(env.MIN_CONFIRMATIONS), logRange: BigInt(env.LOG_RANGE_BLOCKS) };
+  return { token: chain.token, testnet: chain.testnet, minConfirmations: BigInt(env.MIN_CONFIRMATIONS), logRange: BigInt(env.LOG_RANGE_BLOCKS) };
 }
 
 function json(body: unknown, status: number, headers: Record<string, string> = {}): Response {
@@ -116,19 +116,19 @@ async function createOrder(body: Record<string, unknown>, env: Env, deps: Deps):
   const shipping = parseShipping(body.shipping, env);
   if (shipping === null) return json({ error: "BAD_ADDRESS" }, 400);
 
+  const { token, testnet } = chainConfig(env);
   let posterDigest: string;
   let price: ReturnType<typeof priceOf>;
   try {
     // Decoding validates every signal; composing proves this build can draw the poster.
     const garden = decodeGarden(body.garden);
     posterDigest = composePoster(garden, body.kind).digest;
-    price = priceOf(garden);
+    price = priceOf(garden, testnet);
   } catch (error) {
     if (!(error instanceof SpanartError)) throw error;
     return json({ error: error.code }, 400);
   }
 
-  const { token } = chainConfig(env);
   // An endpoint of another chain would never see the payment the buyer is about to make.
   if ((await deps.chain.chainId()) !== Number(env.CHAIN_ID)) throw new Error("assertion failed: RPC_URL serves CHAIN_ID");
   const order: Order = {
@@ -186,7 +186,7 @@ async function fulfil(env: Env, deps: Deps, order: Order): Promise<Order> {
     await flagAttention(env, order.id, "poster_changed", attempt);
     return { ...attempt, state: "needs_attention" };
   }
-  await env.ARTWORK.put(`orders/${order.id}.png`, encodePng(poster.image, PRINT_SCALE), { httpMetadata: { contentType: "image/png" } });
+  await saveArtwork(env, order.id, encodePng(poster.image, PRINT_SCALE));
   const artworkUrl = `${env.PUBLIC_BASE_URL}/artwork/${order.id}/${order.artworkToken}.png`;
   const callbackUrl = `${env.PUBLIC_BASE_URL}/prodigi/callback/${env.PRODIGI_CALLBACK_TOKEN}`;
 
@@ -294,9 +294,9 @@ async function prodigiCallback(request: Request, env: Env, deps: Deps, token: st
 async function artwork(env: Env, id: string, token: string): Promise<Response> {
   const order = await loadOrder(env, id);
   if (order === null || !sameString(order.artworkToken, token)) return new Response("not found", { status: 404 });
-  const object = await env.ARTWORK.get(`orders/${id}.png`);
-  if (object === null) return new Response("not found", { status: 404 });
-  return new Response(await object.arrayBuffer(), { headers: { "content-type": "image/png", "cache-control": "private, max-age=3600" } });
+  const png = await loadArtwork(env, id);
+  if (png === null) return new Response("not found", { status: 404 });
+  return new Response(png, { headers: { "content-type": "image/png", "cache-control": "private, max-age=3600" } });
 }
 
 function isAdmin(request: Request, env: Env): boolean {

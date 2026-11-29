@@ -8,6 +8,9 @@ It receives the shape of the runs on a poster, never a session. The one piece of
 data it holds is the delivery address: encrypted while the order is open, deleted once the
 printer has it, gone after a day if the order is never paid.
 
+Everything is stored in one KV namespace, print files included (about 100 KB each, kept a
+month for the printer to fetch), plus one Durable Object.
+
 `src/server.ts` has the flow, `src/chain.ts` the payment rules, `test/worker.test.ts` runs
 all of it against fakes. `src/index.ts` is only the entry the platform loads.
 
@@ -50,7 +53,6 @@ the one started last before it was made.
    ```bash
    cd worker
    bunx wrangler kv namespace create ORDERS      # put the id in wrangler.toml
-   bunx wrangler r2 bucket create spanart-artwork
    ```
 4. **An RPC endpoint.** The public ones (`https://sepolia.base.org`, `https://mainnet.base.org`)
    are rate-limited and allow 200 blocks per log query: enough to test, too little to sell.
@@ -78,7 +80,9 @@ the one started last before it was made.
 
 ## Before taking real money
 
-On Base Sepolia, with test USDC (Circle's faucet) and a little test ETH in your wallet:
+On Base Sepolia, with test USDC (Circle's faucet) and a little test ETH in your wallet. On a
+test network a poster costs a hundredth of its price (0.35 to 0.79 USDC), so that what a
+faucet gives covers several purchases:
 
 - Buy a poster from the page. The order must appear in Prodigi's sandbox, the file at its
   artwork URL must be the poster previewed, and `/admin/order/<id>` must show no address left.
@@ -170,8 +174,16 @@ themselves: keep enough on the card, and convert when you choose to.
   (`downloadAssets: Complete`), its callbacks reached `/prodigi/callback/<token>`, and an
   order cancelled in the sandbox showed up in `/admin/attention` as `printer_cancelled`.
 
+- **On Cloudflare itself, partly**: deployed to a temporary free account (`wrangler deploy
+  --temporary`), the Worker started and quoted orders, reading Base Sepolia from Cloudflare.
+  That account confirmed what the paid plan is for: the free plan refuses the CPU limit and
+  allows no scheduled trigger, so neither the print nor the sweep can run on it. The test
+  deployment was deleted afterwards.
+
 ## Not verified yet
 
-Nobody has bought a poster with a real wallet on a public network, test or main, and nothing
-has run on Cloudflare itself: CPU time on a real Worker and the Durable Object in production
-are only known from the local runtime. That purchase is the first thing to do after deploying.
+Nobody has bought a poster with a real wallet on a public network, test or main. On
+Cloudflare itself nothing has gone past the quote: no payment confirmed, no poster drawn, no
+sweep, so CPU time on a real Worker and the Durable Object in production are only known from
+the local runtime. A purchase on Base Sepolia, on a Workers Paid account, is the first thing
+to do after deploying.

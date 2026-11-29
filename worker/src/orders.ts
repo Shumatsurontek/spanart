@@ -7,6 +7,11 @@ export const UNPAID_TTL_SECONDS = 24 * 60 * 60;
 /** Times a paid order is sent to the printer before a person has to look at it. */
 export const MAX_FULFIL_ATTEMPTS = 8;
 const ATTENTION_LIST_LIMIT = 100;
+/**
+ * How long a print file is kept for the printer to fetch. It is a hundred kilobytes or so,
+ * which is why it sits with the orders and not in a bucket of its own.
+ */
+const ARTWORK_TTL_SECONDS = 30 * 24 * 60 * 60;
 /** Open orders looked at by one scheduled sweep. */
 export const SWEEP_MAX_ORDERS = 50;
 
@@ -48,6 +53,7 @@ export interface Order {
 const orderKey = (id: string) => `order:${id}`;
 const attentionKey = (id: string) => `attention:${id}`;
 const openKey = (id: string) => `open:${id}`;
+const artworkKey = (id: string) => `artwork:${id}`;
 
 export async function loadOrder(env: Env, id: string): Promise<Order | null> {
   const raw = await env.ORDERS.get(orderKey(id));
@@ -57,6 +63,14 @@ export async function loadOrder(env: Env, id: string): Promise<Order | null> {
 export async function saveOrder(env: Env, order: Order): Promise<void> {
   // Only an unpaid order may expire: a paid one is kept until it is dealt with.
   await env.ORDERS.put(orderKey(order.id), JSON.stringify(order), order.state === "created" ? { expirationTtl: UNPAID_TTL_SECONDS } : undefined);
+}
+
+export async function saveArtwork(env: Env, id: string, png: Uint8Array): Promise<void> {
+  await env.ORDERS.put(artworkKey(id), png, { expirationTtl: ARTWORK_TTL_SECONDS });
+}
+
+export async function loadArtwork(env: Env, id: string): Promise<ArrayBuffer | null> {
+  return env.ORDERS.get(artworkKey(id), "arrayBuffer");
 }
 
 /** Orders the scheduled sweep should look at: signed for, or paid and not yet printed. */

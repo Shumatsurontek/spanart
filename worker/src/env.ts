@@ -1,24 +1,20 @@
 // The Worker's bindings. Storage is typed structurally (only the calls used here), so the
-// same code runs against Cloudflare's KV and R2 and against in-memory fakes in tests.
+// same code runs against Cloudflare's KV and against in-memory fakes in tests.
 
 import type { ChainReader } from "./chain";
 import type { Ledger, LedgerNamespace } from "./ledger";
 
 export interface KvLike {
   get(key: string): Promise<string | null>;
-  put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>;
+  get(key: string, type: "arrayBuffer"): Promise<ArrayBuffer | null>;
+  put(key: string, value: string | Uint8Array, options?: { expirationTtl?: number }): Promise<void>;
   delete(key: string): Promise<void>;
   list(options: { prefix: string; limit: number }): Promise<{ keys: { name: string }[] }>;
 }
 
-export interface BucketLike {
-  put(key: string, value: Uint8Array, options?: { httpMetadata?: { contentType: string } }): Promise<unknown>;
-  get(key: string): Promise<{ arrayBuffer(): Promise<ArrayBuffer> } | null>;
-}
-
 export interface Env {
+  /** Orders, and the print files while the printer may still fetch them. */
   ORDERS: KvLike;
-  ARTWORK: BucketLike;
   /** The Durable Object that decides which order a transaction paid for (ledger.ts). */
   LEDGER: LedgerNamespace;
 

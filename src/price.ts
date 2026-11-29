@@ -17,9 +17,14 @@ import { type SizeName, describeTraits } from "./traits";
 const SINGLE_PRICE_USDC: Record<SizeName, number> = { Sprout: 35, Sapling: 35, Tree: 45, Elder: 59, Grove: 79 };
 /** As much as the dearest single plant: adding a plant to a Grove must not make its poster cheaper. */
 const GARDEN_PRICE_USDC = 79;
+/**
+ * On a test network a poster costs a hundredth of its price. Test money is not money, and a
+ * faucet hands out a few USDC at a time: at full price, trying a purchase would take days.
+ */
+const TESTNET_DIVISOR = 100;
 
 export interface Price {
-  /** Whole USDC, for display. */
+  /** In USDC, for display. Whole, except on a test network. */
   usdc: number;
   /** The same amount in the token's smallest unit, for the transfer. */
   units: bigint;
@@ -28,10 +33,12 @@ export interface Price {
 }
 
 /** The price of the poster of these pieces: by size for one plant, flat for a garden. */
-export function priceOf(garden: GardenRef): Price {
+export function priceOf(garden: GardenRef, testnet = false): Price {
   const [first] = garden.pieces;
   if (first === undefined) throw new SpanartError("GARDEN_SIZE", "a poster needs at least one piece");
   const tier = garden.pieces.length === 1 ? describeTraits(first).size : "Garden";
   const usdc = tier === "Garden" ? GARDEN_PRICE_USDC : SINGLE_PRICE_USDC[tier];
-  return { usdc, units: BigInt(usdc) * UNITS_PER_USDC, tier };
+  const units = BigInt(usdc) * UNITS_PER_USDC;
+  // The units are what is paid and checked: exact integers, the division has no remainder.
+  return testnet ? { usdc: usdc / TESTNET_DIVISOR, units: units / BigInt(TESTNET_DIVISOR), tier } : { usdc, units, tier };
 }
