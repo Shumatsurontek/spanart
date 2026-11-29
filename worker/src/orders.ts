@@ -1,8 +1,10 @@
 // Where orders are kept: one KV namespace. Two of its limits shape this file.
 //
-// A key can be written once a second; a second write fails. So a request changes an order
-// in memory and writes it once, at the end (`persist`), and what must be recorded before
-// risky work (a try at printing) goes to a key of its own.
+// By its documentation a key can be written once a second, the next write failing. Measured
+// on a real account the limit was not applied (six writes in 300 ms went through), but it
+// can be at any time. So a request changes an order in memory and writes it once, at the end
+// (`persist`), and what must be recorded before risky work (a try at printing) goes to a key
+// of its own.
 //
 // A write can take a minute to be seen from elsewhere. Nothing here relies on reading back
 // what another request just wrote: the one decision that needs it, which order a transaction

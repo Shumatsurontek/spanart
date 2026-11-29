@@ -22,6 +22,9 @@ const CONFIRM_POLL_MS = 3_000;
 const MAX_CONFIRM_POLLS = 60;
 /** The server forgets an unpaid order after a day; so does the page. */
 const ORDER_LIFETIME_MS = 24 * 60 * 60 * 1000;
+/** Times a step is sent again when the server says it is busy, and the wait between two. */
+const MAX_BUSY_RETRIES = 3;
+const BUSY_RETRY_MS = 1_500;
 const STORE_KEY = "spanart.order";
 
 export interface Shipping {
@@ -100,6 +103,20 @@ async function api(path: string, body: unknown): Promise<{ status: number; answe
 
 const reason = (result: { status: number; answer: Record<string, unknown> }) => (typeof result.answer.error === "string" ? result.answer.error : String(result.status));
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * A step sent again while the server answers that it is busy (503). Its store takes one
+ * write a second per order, so a wallet that signs within a second of the quote arrives too
+ * early; a moment later the same request goes through.
+ */
+async function apiWhenFree(path: string, body: unknown): Promise<Awaited<ReturnType<typeof api>>> {
+  let result = await api(path, body);
+  for (let retry = 0; retry < MAX_BUSY_RETRIES && result.status === 503; retry++) {
+    await sleep(BUSY_RETRY_MS);
+    result = await api(path, body);
+  }
+  return result;
+}
 
 /** Ask the server about a sent payment until it is confirmed, refused, or we stop waiting. */
 async function follow(orderId: string, txHash: string, statusId: string): Promise<void> {
@@ -187,7 +204,7 @@ export async function placeOrder(garden: GardenRef, kind: PosterKind, poster: Po
     await useChain(wallet.provider, chain);
     say("Sign the order in your wallet. Signing costs nothing: it tells us which wallet will pay.");
     const signature = await sign(wallet.provider, address, quote.message);
-    const intent = await api("/intent", { orderId, address, signature });
+    const intent = await apiWhenFree("/intent", { orderId, address, signature });
     if (intent.status !== 200) throw new Stop(`The signature was not accepted (${reason(intent)}).`);
 
     const balance = await tokenBalance(wallet.provider, chain.usdc, address);

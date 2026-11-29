@@ -27,6 +27,13 @@ const started = Date.now();
 const token = chainOf(CHAIN_ID)!.token;
 
 const kv = new Map<string, string | Uint8Array>();
+/** When each key was last written: like the real store, a key takes one write a second. */
+const written = new Map<string, number>();
+function touch(key: string): void {
+  const last = written.get(key);
+  if (last !== undefined && Date.now() - last < 1_000) throw new Error(`KV PUT failed: 429 Too Many Requests (${key})`);
+  written.set(key, Date.now());
+}
 const receipts = new Map<string, ChainReceipt>();
 const claims = new Map<string, string>();
 const head = () => 1_000n + BigInt(Math.floor((Date.now() - started) / BLOCK_MS));
@@ -55,8 +62,14 @@ const env: Env = {
       if (value === undefined) return null;
       return type === undefined ? (value as string) : (new Uint8Array(value as Uint8Array).buffer as ArrayBuffer);
     }) as Env["ORDERS"]["get"],
-    put: async (key, value) => void kv.set(key, value),
-    delete: async (key) => void kv.delete(key),
+    put: async (key, value) => {
+      touch(key);
+      kv.set(key, value);
+    },
+    delete: async (key) => {
+      touch(key);
+      kv.delete(key);
+    },
     // A page at a time, like the real store: the cursor is the last name handed out.
     list: async ({ prefix, limit, cursor }) => {
       const names = [...kv.keys()].filter((name) => name.startsWith(prefix) && (cursor === undefined || name > cursor)).sort();

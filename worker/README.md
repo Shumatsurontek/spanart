@@ -143,10 +143,14 @@ state between them. What bounds the system, in the order it would be felt:
 
 Two properties of KV are designed around rather than hoped away:
 
-- **One write a second per key.** A request changes an order in memory and writes it once.
-  The tests run against a store that refuses a second write within a second, so a change
-  that breaks this fails them. When two requests do collide on one order (a page and the
-  sweep), one gets `STORE_UNAVAILABLE`, which the page and the sweep both retry.
+- **One write a second per key**, by Cloudflare's documentation, the next one failing. A
+  request therefore changes an order in memory and writes it once, and the tests run against
+  a store that refuses a second write within a second, so a change that breaks this fails
+  them. When two requests do collide on one order (a page and the sweep), one gets
+  `STORE_UNAVAILABLE`, which the page and the sweep both retry.
+  Measured on 2026-11-29 on a free account, the limit did not bite: six writes to one key
+  within 300 ms were all accepted. The code keeps to the documented limit all the same, since
+  it can be enforced at any time; but it was not what stood between this server and a sale.
 - **A write can take a minute to be seen elsewhere.** No decision relies on reading back what
   another request just wrote: which order a transaction paid for is decided in the ledger,
   and sending an order to print twice is harmless (the order id is the printer's idempotency
@@ -217,7 +221,9 @@ themselves: keep enough on the card, and convert when you choose to.
   order cancelled in the sandbox showed up in `/admin/attention` as `printer_cancelled`.
 
 - **On Cloudflare itself, partly**: deployed to a temporary free account (`wrangler deploy
-  --temporary`), the Worker started and quoted orders, reading Base Sepolia from Cloudflare.
+  --temporary`), the Worker started, quoted orders and recorded a real wallet signature,
+  reading Base Sepolia from Cloudflare and writing to real KV (expiry at a fixed time, wallet
+  index, markers).
   That account confirmed what the paid plan is for: the free plan refuses the CPU limit and
   allows no scheduled trigger, so neither the print nor the sweep can run on it. The test
   deployment was deleted afterwards.
