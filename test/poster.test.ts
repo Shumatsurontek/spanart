@@ -90,3 +90,11 @@ describe("pixel font", () => {
     }
   });
 });
+
+test("a poster ordered from just the pieces it shows is the same sheet as its preview", async () => {
+  const { posterPieces } = await import("../src/poster");
+  const many = Array.from({ length: MAX_POSTER_PLANTS + 30 }, (_, i) => pieces[(i * 3) % pieces.length]!);
+  const preview = composePoster({ season: SEASON, pieces: many }, "month");
+  const ordered = composePoster({ season: SEASON, pieces: posterPieces({ season: SEASON, pieces: many }) }, "month");
+  expect(ordered.digest).toBe(preview.digest);
+});

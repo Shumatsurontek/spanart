@@ -77,7 +77,7 @@ button:focus-visible, .button:focus-visible, a:focus-visible, summary:focus-visi
 }
 button.primary, .button.primary { background: var(--amber); color: var(--night); box-shadow: 0 var(--pixel) 0 #9c6410, 0 0 0 2px var(--amber); }
 button.primary:hover, .button.primary:hover { background: #ffc572; }
-.button.accent { background: var(--coral); color: var(--night); box-shadow: 0 var(--pixel) 0 #9c3a22, 0 0 0 2px var(--coral); }
+button.accent, .button.accent { background: var(--coral); color: var(--night); box-shadow: 0 var(--pixel) 0 #9c3a22, 0 0 0 2px var(--coral); }
 button:disabled { opacity: 0.4; cursor: not-allowed; }
 .row { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; margin: 18px 0; }
 .segmented { display: inline-flex; box-shadow: 0 0 0 2px var(--haze); }

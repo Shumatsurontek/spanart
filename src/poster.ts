@@ -87,6 +87,11 @@ function largestInOrder(pieces: RunSignals[], count: number): RunSignals[] {
     .map((entry) => entry.signals);
 }
 
+/** The pieces a poster of this garden shows: all of them, or the largest, in order. */
+export function posterPieces(garden: GardenRef): RunSignals[] {
+  return largestInOrder(garden.pieces, MAX_POSTER_PLANTS);
+}
+
 /** One piece (the plant alone, with its title) or many (a garden with its totals). */
 export function composePoster(garden: GardenRef, kind: PosterKind): Poster {
   if (garden.pieces.length === 0) throw new SpanartError("GARDEN_SIZE", "a poster needs at least one piece");
@@ -118,7 +123,9 @@ export function composePoster(garden: GardenRef, kind: PosterKind): Poster {
     sheet.text(GARDEN_TITLE[kind], MARGIN, y, GARDEN_TITLE_SCALE, text);
     y += textHeight(GARDEN_TITLE_SCALE) + 16;
     // Three short lines rather than one long one: figures grow, the sheet does not.
-    sheet.text(pieces.length < garden.pieces.length ? `THE ${pieces.length} LARGEST TURNS` : plural(pieces.length, "TURN", "TURNS"), MARGIN, y, SMALL, quiet);
+    // The figures describe what is on the sheet, so a poster ordered from only the pieces
+    // it shows is the same sheet as the preview composed from the whole garden.
+    sheet.text(plural(pieces.length, "TURN", "TURNS"), MARGIN, y, SMALL, quiet);
     y += textHeight(SMALL) + LINE_GAP;
     sheet.text(`${plural(steps, "STEP", "STEPS")} · ${plural(scars, "SCAR", "SCARS")}`, MARGIN, y, SMALL, quiet);
     y += textHeight(SMALL) + LINE_GAP;
