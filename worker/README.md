@@ -62,6 +62,30 @@ Nothing here is deployed until every step below is done, in this order.
 - Prodigi answers "accepted" before it knows it can print. What happens next reaches
   `/prodigi/webhook`, which reads the order and lists it when it is held, refused or cancelled.
 
+## Costs measured on 2026-11-29
+
+Read from Prodigi's quote endpoint (v4, live account, standard shipping, one 30 × 40 cm
+poster, in euros). Total = print + shipping + the tax Prodigi charges.
+
+| Destination | Budget poster 170 gsm `GLOBAL-BLP-12X16` | Matte art paper 200 gsm `GLOBAL-FAP-12X16` |
+| --- | --- | --- |
+| France | 16.26 | 19.98 |
+| Germany | 14.58 | 16.96 |
+| Spain, Netherlands | 16.40 | 18.82 |
+| Belgium | 17.67 | 21.48 |
+| Italy | 19.21 | 21.65 |
+| United Kingdom | 14.01 | 16.88 |
+| United States | 16.30 | 24.51 |
+
+The budget poster needs a `paperType` attribute (`BLP` or `Silk`, same price). Both products
+expect a 3600 × 4800 px file; the poster is currently drawn at 3456 × 4608, the same 3:4
+ratio, so it prints whole but is resized by 4 %.
+
+The account's key answered on API v4 only (v5 refused it, with and without the `sandbox_`
+prefix). `src/prodigi.ts` is written for v5: before any test order, check in the dashboard's
+API settings whether a `sandbox_…` key exists; if the account only has v4 keys, the first
+commit of this branch has the v4 version of that file.
+
 ## Not verified yet
 
 The printer calls follow Prodigi's public v5 OpenAPI document, and the payment calls follow
