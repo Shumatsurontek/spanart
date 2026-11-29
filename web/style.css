@@ -100,6 +100,22 @@ summary:hover { color: var(--white); }
   background: var(--deep);
   box-shadow: 0 0 0 var(--pixel) var(--haze), 0 0 0 calc(var(--pixel) * 2) var(--night), 0 0 0 calc(var(--pixel) * 3) var(--sky);
 }
+/* The order form: square fields in the page's own colours. */
+.order { display: grid; gap: 12px; max-width: 460px; margin: 18px 0; }
+.order label { display: grid; gap: 4px; font: 14px var(--mono); color: var(--mist); }
+.order .pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 12px; }
+.order input, .order select {
+  font: 15px var(--mono);
+  color: var(--white);
+  background: var(--deep);
+  border: 0;
+  border-radius: 0;
+  padding: 9px 10px;
+  box-shadow: 0 0 0 2px var(--haze);
+  min-width: 0;
+}
+.order select:focus-visible { outline: 3px solid var(--amber); outline-offset: 3px; }
+.order button { justify-self: start; }
 .specimen.poster { max-width: 420px; }
 .specimen.poster img { display: block; width: 100%; height: auto; image-rendering: pixelated; }
 .specimen figcaption { font: 600 15px var(--mono); padding: 10px 2px 0; color: var(--mist); }

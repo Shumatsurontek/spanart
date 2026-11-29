@@ -1,6 +1,7 @@
 // Builds the static site into site/.
 //   bun run build:web
 //   SITE_URL=https://example.org/ bun run build:web    (absolute URL for link previews)
+//   ORDER_URL=https://orders.example bun run build:web  (turns on "Order the print")
 
 import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -29,6 +30,8 @@ const result = await Bun.build({
   outdir: out,
   target: "browser",
   minify: true,
+  // Empty by default: the page is then built without the order button.
+  define: { __ORDER_URL__: JSON.stringify((process.env.ORDER_URL ?? "").replace(/\/$/, "")) },
 });
 if (!result.success) {
   for (const log of result.logs) console.error(log);

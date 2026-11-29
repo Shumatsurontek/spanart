@@ -37,6 +37,42 @@ HTML as permalinks at build time. Pushing to `main` deploys to GitHub Pages once
 typecheck and the tests pass. `src/web/config.ts` holds the two deploy-time settings, both empty here:
 the waitlist URL behind the Mint button, and an event counter that receives event names only.
 
+## The order flow, locally
+
+"Order the print" is hidden unless the page is built with an order server address. To work on
+it without Cloudflare, a chain or a printer:
+
+```bash
+bun run scripts/dev-orders.ts                                   # pretend chain and printer, port 8799
+ORDER_URL=http://127.0.0.1:8799 bun run build:web && bun run serve
+```
+
+The pretend chain accepts any signature, and a payment exists once it is posted to
+`/dev/mine`. A pretend wallet does that in place of broadcasting. Paste this in the page's
+console before opening the order form; it announces itself the way an extension does:
+
+```js
+const provider = { async request({ method, params }) {
+  if (method === "eth_requestAccounts") return ["0x" + "b1".repeat(20)];
+  if (method === "eth_chainId") return "0x14a34";
+  if (method === "wallet_switchEthereumChain") return null;
+  if (method === "personal_sign") return "0x" + "5e".repeat(65);
+  if (method === "eth_call") return "0x" + (1000n * 1000000n).toString(16).padStart(64, "0");
+  if (method === "eth_sendTransaction") {
+    const { from, data } = params[0];
+    const hash = "0x" + [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, "0")).join("");
+    await fetch("http://127.0.0.1:8799/dev/mine", { method: "POST", body: JSON.stringify({ hash, from, to: "0x" + data.slice(34, 74), units: BigInt("0x" + data.slice(74)).toString() }) });
+    return hash;
+  }
+  throw Object.assign(new Error("unsupported " + method), { code: 4200 });
+} };
+window.dispatchEvent(new CustomEvent("eip6963:announceProvider", { detail: { info: { uuid: "pretend", name: "Pretend Wallet" }, provider } }));
+```
+
+Throw `{ code: 4001 }` from a method to play a buyer who declines. With a real wallet, use the
+real Worker on Base Sepolia instead (`worker/README.md`): the pretend chain never sees a real
+transaction.
+
 ## From the terminal
 
 ```bash
@@ -106,6 +142,10 @@ bun run cli gallery fixtures data
 | `src/traits.ts` | title and traits, from the signals alone |
 | `src/month.ts` | scans `~/.claude/projects` for the last weeks of sessions (Node only) |
 | `src/poster.ts`, `src/render/pixel-font.ts` | the printable poster, composed as pixels without a canvas |
+| `src/price.ts`, `src/chains.ts` | what a poster costs in USDC, and the chains and USDC contracts accepted; shared by the page and the order server |
+| `src/web/order.ts`, `src/web/wallet.ts` | the page's order flow, and the buyer's wallet spoken to in plain EIP-1193 |
+| `worker/` | the order server: reads the payment on Base, redraws the poster, sends it to print (see `worker/README.md`) |
+| `scripts/dev-orders.ts`, `scripts/chain-check.ts` | the order server on your machine with a pretend chain; a read-only check of a real RPC endpoint |
 | `dist/cli.js`, `scripts/build-cli.ts` | the bundled command, and what builds it |
 | `src/web/`, `web/` | the static page: entry point, piece view, gallery, garden, share card, animation |
 | `src/render/gif.ts` | animated GIF encoder (presentation, outside the seasons) |

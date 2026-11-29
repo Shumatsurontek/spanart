@@ -1,14 +1,14 @@
-import { type GardenRef, encodeGarden } from "../codec";
-import { SpanartError } from "../errors";
-import { type Poster, type PosterKind, POSTER_HEIGHT, POSTER_WIDTH, PRINT_SCALE, composePoster, posterPieces } from "../poster";
+import type { GardenRef } from "../codec";
+import { type Poster, type PosterKind, POSTER_HEIGHT, POSTER_WIDTH, PRINT_SCALE, composePoster } from "../poster";
 import { encodePng } from "../render/png";
-import { ORDER_URL } from "./config";
+import { ORDER_URL, SHIP_TO } from "./config";
 import { count, download, el, report, setStatus } from "./dom";
+import { type Shipping, placeOrder, posterPrice, resumeOrder } from "./order";
+import { foundWallets, watchWallets } from "./wallet";
 
 /** The free download is the poster at a third of print definition. */
 const PREVIEW_DOWNLOAD_SCALE = 2;
 const CM_PER_INCH = 2.54;
-const ORDER_TIMEOUT_MS = 20_000;
 const PRINT_WIDTH_CM = 30;
 
 interface ShownPoster {
@@ -19,6 +19,13 @@ interface ShownPoster {
 
 let current: ShownPoster | null = null;
 let previewUrl: string | null = null;
+/** One order at a time: a second click while the wallet is open must not start another. */
+let ordering = false;
+
+function shownPoster(): ShownPoster {
+  if (current === null) throw new Error("assertion failed: a poster is shown before its buttons are used");
+  return current;
+}
 
 function pngBlob(poster: Poster, scale: number): Blob {
   return new Blob([new Uint8Array(encodePng(poster.image, scale))], { type: "image/png" });
@@ -38,11 +45,12 @@ export function showPoster(garden: GardenRef, kind: PosterKind): void {
     const dpi = Math.round((POSTER_WIDTH * PRINT_SCALE) / (PRINT_WIDTH_CM / CM_PER_INCH));
     el("posterTitle").textContent = poster.plants === 1 ? "This plant, on your wall" : "This garden, on your wall";
     el("posterDetail").textContent = `30 × 40 cm · ${poster.plants} ${poster.plants === 1 ? "plant" : "plants"} · ${POSTER_WIDTH * PRINT_SCALE} × ${POSTER_HEIGHT * PRINT_SCALE} px, about ${dpi} dpi`;
-    el("posterNote").textContent =
-      ORDER_URL === ""
-        ? `Prints open soon. What you see is exactly what would be printed (${poster.digest.slice(0, 12)}…).`
-        : "Ordering sends the shape of these runs to our server, so it can redraw this exact poster for the printer. Your address goes to the payment and print providers only.";
-    el("orderPrint").hidden = ORDER_URL === "";
+    const open = ORDER_URL !== "";
+    el("posterNote").textContent = open ? "" : `Prints open soon. What you see is exactly what would be printed (${poster.digest.slice(0, 12)}…).`;
+    const orderButton = el<HTMLButtonElement>("orderPrint");
+    orderButton.hidden = !open;
+    if (open) orderButton.textContent = `Order the print · ${posterPrice(garden).usdc} USDC`;
+    el("orderForm").hidden = true;
     setStatus("posterStatus", "");
     el("posterSection").hidden = false;
     el("posterSection").scrollIntoView({ behavior: "smooth", block: "start" });
@@ -51,74 +59,63 @@ export function showPoster(garden: GardenRef, kind: PosterKind): void {
   }
 }
 
-/**
- * Send the shape of the pieces on this poster to the order server and go to its payment
- * page. This is the only moment anything about a run leaves the browser, and the buyer
- * is told so next to the button.
- */
-async function order(): Promise<void> {
-  if (current === null) throw new Error("assertion failed: a poster is shown before it is ordered");
-  const { garden, kind, poster } = current;
-  setStatus("posterStatus", "Preparing your order…");
+/** Open the order form: where it ships, which wallet pays, and what leaves the browser. */
+function openOrderForm(): void {
+  const { garden } = shownPoster();
+  const price = posterPrice(garden);
+  const wallets = foundWallets();
+  const walletChoice = el<HTMLSelectElement>("orderWallet");
+  walletChoice.replaceChildren(...wallets.map((wallet, index) => new Option(wallet.name, String(index))));
+  el("walletField").hidden = wallets.length < 2;
+
+  const pay = el<HTMLButtonElement>("payOrder");
+  pay.textContent = `Pay ${price.usdc} USDC`;
+  pay.disabled = wallets.length === 0;
+  // This is the only moment anything about a run leaves the browser, and the buyer is told
+  // so before the button that does it.
+  el("orderTerms").textContent =
+    wallets.length === 0
+      ? "No wallet was found in this browser. The print is paid in USDC on Base: install a wallet extension, or open this page in the browser of your wallet app."
+      : `${price.usdc} USDC on Base, delivery included, paid from your wallet straight to us. Ordering sends our server the shape of these runs, so it can redraw this exact poster, and your address, which goes to the printer and is deleted from our side once they have it. A payment on Base cannot be reversed by your bank; refunds are made by hand.`;
+  el("orderForm").hidden = false;
+  const first = el<HTMLFormElement>("orderForm").elements.namedItem("name");
+  if (first instanceof HTMLInputElement) first.focus();
+}
+
+async function submitOrder(form: HTMLFormElement): Promise<void> {
+  if (ordering) return;
+  const { garden, kind, poster } = shownPoster();
+  const fields = new FormData(form);
+  const text = (name: string) => String(fields.get(name) ?? "").trim();
+  const wallet = foundWallets()[Number(text("wallet") || "0")];
+  if (wallet === undefined) throw new Error("assertion failed: the pay button is disabled without a wallet");
+  const shipping: Shipping = { name: text("name"), line1: text("line1"), line2: text("line2"), city: text("city"), postalCode: text("postalCode"), country: text("country"), email: text("email") };
+
+  ordering = true;
+  el<HTMLButtonElement>("payOrder").disabled = true;
   try {
-    // Only the pieces the poster shows are sent; the server redraws the same sheet from them.
-    const payload = { garden: encodeGarden({ season: garden.season, pieces: posterPieces(garden) }), kind };
-    const response = await fetch(`${ORDER_URL}/checkout`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(ORDER_TIMEOUT_MS),
-    });
-    const answer = (await response.json()) as { url?: unknown; posterDigest?: unknown; error?: unknown };
-    if (!response.ok || typeof answer.url !== "string") {
-      setStatus("posterStatus", `The order could not be started (${typeof answer.error === "string" ? answer.error : response.status}). Nothing was charged.`, true);
-      return;
-    }
-    if (answer.posterDigest !== poster.digest) {
-      // The server would print a different sheet than the one on screen: stop before payment.
-      setStatus("posterStatus", "The order server would print a different poster than this preview. Reload the page and try again. Nothing was charged.", true);
-      return;
-    }
-    count("order_click");
-    location.assign(answer.url);
-  } catch (error) {
-    if (error instanceof SpanartError) report("posterStatus", error);
-    // A network failure or a timeout: an operating condition, said plainly.
-    else if (error instanceof TypeError || (error as Error).name === "TimeoutError") setStatus("posterStatus", "The order server did not answer. Nothing was charged; try again in a moment.", true);
-    else throw error;
+    // Once a payment has left the wallet, the form goes: paying again would be a second order.
+    if ((await placeOrder(garden, kind, poster, shipping, wallet, "posterStatus")) === "sent") form.hidden = true;
+  } finally {
+    ordering = false;
+    el<HTMLButtonElement>("payOrder").disabled = false;
   }
 }
 
-const RETURN_MESSAGE: Record<string, string> = {
-  paid: "Thank you, your order is paid. It goes to print as soon as the payment is confirmed.",
-  cancelled: "The order was cancelled. Nothing was charged.",
-};
-
-/** After Stripe sends the buyer back with ?order=paid or ?order=cancelled. */
-function showOrderReturn(): void {
-  const params = new URLSearchParams(location.search);
-  const message = RETURN_MESSAGE[params.get("order") ?? ""];
-  if (message === undefined) return;
-  setStatus("status", message);
-  params.delete("order");
-  const query = params.toString();
-  history.replaceState(null, "", `${location.pathname}${query === "" ? "" : `?${query}`}${location.hash}`);
-}
-
 export function wirePosterView(): void {
-  el("orderPrint").addEventListener("click", (event) => {
+  // A page that sells nothing has no business asking which wallets are installed.
+  if (ORDER_URL !== "") watchWallets();
+  el<HTMLSelectElement>("orderCountry").replaceChildren(...SHIP_TO.map(([code, name]) => new Option(name, code)));
+  el("orderPrint").addEventListener("click", openOrderForm);
+  el<HTMLFormElement>("orderForm").addEventListener("submit", (event) => {
+    // The browser has already checked the required fields.
     event.preventDefault();
-    void order();
+    void submitOrder(event.currentTarget as HTMLFormElement);
   });
-  showOrderReturn();
   el("downloadPoster").addEventListener("click", () => {
-    if (current === null) throw new Error("assertion failed: a poster is shown before its buttons are used");
-    download("spanart-poster.png", pngBlob(current.poster, PREVIEW_DOWNLOAD_SCALE));
+    download("spanart-poster.png", pngBlob(shownPoster().poster, PREVIEW_DOWNLOAD_SCALE));
     count("poster");
   });
-}
-
-/** The poster on screen, for the order flow. */
-export function shownPoster(): ShownPoster | null {
-  return current;
+  // An order left in progress by a reload or a closed tab.
+  void resumeOrder("status");
 }

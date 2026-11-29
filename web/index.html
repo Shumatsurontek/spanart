@@ -130,6 +130,20 @@
               <button id="downloadPoster">Download the preview</button>
             </div>
             <p id="posterNote" class="fine"></p>
+            <form id="orderForm" class="order" hidden>
+              <label>Name <input name="name" autocomplete="name" required maxlength="100" /></label>
+              <label>Address <input name="line1" autocomplete="address-line1" required maxlength="120" /></label>
+              <label>Address, second line <input name="line2" autocomplete="address-line2" maxlength="120" /></label>
+              <div class="pair">
+                <label>Postal code <input name="postalCode" autocomplete="postal-code" required maxlength="20" /></label>
+                <label>City <input name="city" autocomplete="address-level2" required maxlength="80" /></label>
+              </div>
+              <label>Country <select name="country" id="orderCountry" autocomplete="country" required></select></label>
+              <label>Email, optional: the printer sends shipping news to it <input name="email" type="email" autocomplete="email" maxlength="200" /></label>
+              <label id="walletField" hidden>Wallet <select name="wallet" id="orderWallet"></select></label>
+              <p id="orderTerms" class="fine"></p>
+              <button type="submit" id="payOrder" class="accent"></button>
+            </form>
             <p id="posterStatus" class="fine" role="status" aria-live="polite"></p>
           </div>
         </div>
