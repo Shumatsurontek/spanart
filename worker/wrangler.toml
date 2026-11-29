@@ -2,6 +2,7 @@
 #   wrangler secret put STRIPE_SECRET_KEY
 #   wrangler secret put STRIPE_WEBHOOK_SECRET
 #   wrangler secret put PRODIGI_API_KEY
+#   wrangler secret put PRODIGI_WEBHOOK_SECRET
 #   wrangler secret put ADMIN_TOKEN
 name = "spanart-orders"
 main = "src/index.ts"
@@ -21,10 +22,10 @@ bucket_name = "spanart-artwork"
 
 [vars]
 STRIPE_PRICE_ID = "price_REPLACE"
-# Sandbox first. Live is https://api.prodigi.com/v4.0, with the live API key.
-PRODIGI_BASE_URL = "https://api.sandbox.prodigi.com/v4.0"
+# One URL for sandbox and live: the key's prefix (sandbox_ or live_) selects the mode.
+PRODIGI_BASE_URL = "https://api.prodigi.com/v5"
 PRODIGI_SKU = "REPLACE_WITH_THE_30x40_POSTER_SKU"
-PRODIGI_SHIPPING_METHOD = "Standard"
+PRODIGI_SHIPPING_METHOD = "standard"
 ALLOWED_COUNTRIES = "FR,BE,DE,ES,IT,NL"
 SITE_ORIGIN = "https://shumatsurontek.github.io"
 SITE_URL = "https://shumatsurontek.github.io/spanart/"

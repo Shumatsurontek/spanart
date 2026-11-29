@@ -8,6 +8,7 @@ import { MAX_FULFIL_ATTEMPTS, type Order } from "../worker/src/orders";
 
 const SITE_ORIGIN = "https://example.test";
 const WEBHOOK_SECRET = "whsec_test_not_a_real_secret";
+const PRINTER_SECRET = "printer_test_not_a_real_secret";
 const NOW = 1_800_000_000_000;
 const BUYER = { name: "Ada Example", email: "ada@example.test", line1: "1 Rue de Test", city: "Paris", postal_code: "75001", country: "FR" };
 
@@ -52,7 +53,11 @@ class FakeWorld {
   readonly bucket = new FakeBucket();
   readonly calls: Call[] = [];
   stripeStatus = 200;
+  /** Answers to successive order creations; 202 once exhausted. 0 is a network failure. */
   printerStatuses: number[] = [];
+  /** What the printer says when asked about the order it accepted. */
+  printOrder: { status: string; issues: unknown[]; merchantReference: string } = { status: "in_production", issues: [], merchantReference: "id-1" };
+  printOrderReadStatus = 200;
   private ids = 0;
 
   readonly env: Env = {
@@ -60,12 +65,13 @@ class FakeWorld {
     ARTWORK: this.bucket,
     STRIPE_SECRET_KEY: "sk_test_not_a_real_key",
     STRIPE_WEBHOOK_SECRET: WEBHOOK_SECRET,
-    PRODIGI_API_KEY: "prodigi_test_not_a_real_key",
+    PRODIGI_API_KEY: "sandbox_test_not_a_real_key",
+    PRODIGI_WEBHOOK_SECRET: PRINTER_SECRET,
     ADMIN_TOKEN: "admin-test-token",
     STRIPE_PRICE_ID: "price_test",
-    PRODIGI_BASE_URL: "https://printer.test/v4.0",
+    PRODIGI_BASE_URL: "https://printer.test/v5",
     PRODIGI_SKU: "TEST-POSTER-30x40",
-    PRODIGI_SHIPPING_METHOD: "Standard",
+    PRODIGI_SHIPPING_METHOD: "standard",
     ALLOWED_COUNTRIES: "FR, DE",
     SITE_ORIGIN,
     SITE_URL: `${SITE_ORIGIN}/spanart/`,
@@ -82,15 +88,19 @@ class FakeWorld {
         if (this.stripeStatus !== 200) return new Response("{}", { status: this.stripeStatus });
         return Response.json({ id: "cs_test_1", url: "https://checkout.stripe.test/pay/cs_test_1" });
       }
-      const status = this.printerStatuses.shift() ?? 200;
+      if (init?.method === "GET") {
+        if (this.printOrderReadStatus !== 200) return new Response("{}", { status: this.printOrderReadStatus });
+        return Response.json({ data: { id: "ord_print_1", ...this.printOrder } });
+      }
+      const status = this.printerStatuses.shift() ?? 202;
       if (status === 0) throw new TypeError("network down");
-      if (status !== 200) return new Response("{}", { status });
-      return Response.json({ outcome: "Created", order: { id: "ord_print_1" } });
+      if (status !== 202) return new Response("{}", { status });
+      return Response.json({ data: { id: "ord_print_1", status: "pending_submission" } }, { status: 202 });
     },
   };
 
   printerCalls(): Call[] {
-    return this.calls.filter((call) => call.url.startsWith("https://printer.test/"));
+    return this.calls.filter((call) => call.url === "https://printer.test/v5/orders");
   }
 
   order(id: string): Order {
@@ -109,13 +119,22 @@ function checkoutRequest(body: unknown, origin = SITE_ORIGIN): Request {
   return new Request("https://orders.test/checkout", { method: "POST", headers: { origin, "content-type": "application/json" }, body: JSON.stringify(body) });
 }
 
-async function signed(event: unknown, timestampMs = NOW, secret = WEBHOOK_SECRET): Promise<Request> {
-  const payload = JSON.stringify(event);
+async function signature(payload: string, timestampMs: number, secret: string, separator: string): Promise<string> {
   const t = Math.floor(timestampMs / 1000);
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`${t}.${payload}`)));
-  const v1 = [...mac].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-  return new Request("https://orders.test/stripe/webhook", { method: "POST", headers: { "stripe-signature": `t=${t},v1=${v1}` }, body: payload });
+  return `t=${t}${separator}v1=${[...mac].map((byte) => byte.toString(16).padStart(2, "0")).join("")}`;
+}
+
+async function signed(event: unknown, timestampMs = NOW, secret = WEBHOOK_SECRET): Promise<Request> {
+  const payload = JSON.stringify(event);
+  return new Request("https://orders.test/stripe/webhook", { method: "POST", headers: { "stripe-signature": await signature(payload, timestampMs, secret, ",") }, body: payload });
+}
+
+/** The printer writes its signature header with a space after the comma. */
+async function printerSigned(event: unknown, secret = PRINTER_SECRET): Promise<Request> {
+  const payload = JSON.stringify(event);
+  return new Request("https://orders.test/prodigi/webhook", { method: "POST", headers: { "x-prodigi-signature": await signature(payload, NOW, secret, ", ") }, body: payload });
 }
 
 function paidEvent(orderId: string, overrides: Record<string, unknown> = {}) {
@@ -198,12 +217,14 @@ describe("paid order", () => {
 
     const [print] = world.printerCalls();
     const sent = JSON.parse(print!.body);
-    expect(print!.headers["x-api-key"]).toBe("prodigi_test_not_a_real_key");
+    expect(print!.headers["x-api-key"]).toBe("sandbox_test_not_a_real_key");
+    expect(print!.headers["idempotency-key"]).toBe(orderId);
     expect(sent).toMatchObject({
-      idempotencyKey: orderId,
+      submit: true,
+      shippingMethod: "standard",
       merchantReference: orderId,
       recipient: { name: BUYER.name, email: BUYER.email, address: { line1: BUYER.line1, townOrCity: "Paris", postalOrZipCode: "75001", countryCode: "FR" } },
-      items: [{ sku: "TEST-POSTER-30x40", copies: 1, assets: [{ printArea: "default", url: `https://orders.test/artwork/${orderId}/${world.order(orderId).artworkToken}.png` }] }],
+      items: [{ sku: "TEST-POSTER-30x40", quantity: 1, sizing: "fitPrintArea", assets: [{ printArea: "default", url: `https://orders.test/artwork/${orderId}/${world.order(orderId).artworkToken}.png` }] }],
     });
     // A paid order must not expire.
     expect(world.kv.ttl.get(`order:${orderId}`)).toBeUndefined();
@@ -248,7 +269,7 @@ describe("when something fails after payment", () => {
 
     expect((await world.call(await signed(paidEvent(orderId)))).status).toBe(200);
     expect(world.order(orderId)).toMatchObject({ state: "submitted", attempts: 3 });
-    const keys = world.printerCalls().map((call) => JSON.parse(call.body).idempotencyKey);
+    const keys = world.printerCalls().map((call) => call.headers["idempotency-key"]);
     expect(keys).toEqual([orderId, orderId, orderId]);
   });
 
@@ -286,6 +307,47 @@ describe("when something fails after payment", () => {
     await second.call(await signed(paidEvent("id-1")));
     expect(second.order("id-1").attentionReason).toBe("poster_changed");
     expect(second.printerCalls().length).toBe(0);
+  });
+});
+
+describe("what the printer reports after accepting", () => {
+  const event = { id: "evt_1", type: "order.updated", occurredAt: "2026-12-01T10:00:00Z", data: { orderId: "ord_print_1" } };
+  beforeEach(async () => {
+    await world.call(await signed(paidEvent(orderId)));
+  });
+
+  test("an order in production, or a draft not processed yet, needs nobody", async () => {
+    for (const printOrder of [{ status: "in_production", issues: [] }, { status: "draft", issues: [] }, { status: "shipped", issues: [] }]) {
+      world.printOrder = { ...printOrder, merchantReference: orderId };
+      expect((await world.call(await printerSigned(event))).status).toBe(200);
+    }
+    expect(world.order(orderId).state).toBe("submitted");
+    expect(world.kv.values.has(`attention:${orderId}`)).toBe(false);
+  });
+
+  test("a hold, a refusal, a failure or a cancellation goes to a person, with the print order kept", async () => {
+    for (const [printOrder, reason] of [
+      [{ status: "on_hold", issues: [{ code: "payment_required" }] }, "printer_on_hold"],
+      [{ status: "draft", issues: [{ code: "fulfilment_issue" }] }, "printer_draft"],
+      [{ status: "failed", issues: [] }, "printer_failed"],
+      [{ status: "cancelled", issues: [] }, "printer_cancelled"],
+    ] as const) {
+      world.printOrder = { ...printOrder, issues: [...printOrder.issues], merchantReference: orderId };
+      expect((await world.call(await printerSigned(event))).status).toBe(200);
+      expect(world.order(orderId)).toMatchObject({ state: "needs_attention", attentionReason: reason, printOrderId: "ord_print_1" });
+    }
+  });
+
+  test("a forged report is refused, an unreadable order is retried, someone else's order is ignored", async () => {
+    world.printOrder = { status: "failed", issues: [], merchantReference: orderId };
+    expect((await world.call(await printerSigned(event, "another_secret"))).status).toBe(400);
+    world.printOrderReadStatus = 500;
+    expect((await world.call(await printerSigned(event))).status).toBe(503);
+    world.printOrderReadStatus = 200;
+    world.printOrder = { status: "failed", issues: [], merchantReference: "not-ours" };
+    expect(await (await world.call(await printerSigned(event))).json()).toEqual({ received: true, ignored: true });
+    expect(await (await world.call(await printerSigned({ ...event, data: {} }))).json()).toEqual({ received: true, ignored: true });
+    expect(world.order(orderId).state).toBe("submitted");
   });
 });
 

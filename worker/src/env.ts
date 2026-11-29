@@ -20,15 +20,19 @@ export interface Env {
   // Secrets, set with `wrangler secret put`. Never committed.
   STRIPE_SECRET_KEY: string;
   STRIPE_WEBHOOK_SECRET: string;
+  /** `sandbox_…` or `live_…`: with Prodigi v5 the key, not the URL, selects the mode. */
   PRODIGI_API_KEY: string;
+  /** Signing secret of the Prodigi webhook subscription. */
+  PRODIGI_WEBHOOK_SECRET: string;
   ADMIN_TOKEN: string;
 
   // Plain configuration, in wrangler.toml.
   STRIPE_PRICE_ID: string;
-  /** https://api.sandbox.prodigi.com/v4.0 while testing, https://api.prodigi.com/v4.0 live. */
+  /** https://api.prodigi.com/v5, for sandbox and live alike. */
   PRODIGI_BASE_URL: string;
   /** The 30 x 40 cm poster in Prodigi's catalogue. */
   PRODIGI_SKU: string;
+  /** budget, standard, standardplus, express or overnight. */
   PRODIGI_SHIPPING_METHOD: string;
   /** Comma-separated ISO country codes Stripe may ship to. */
   ALLOWED_COUNTRIES: string;

@@ -2,6 +2,7 @@
 //
 //   POST /checkout          the page sends the shape of the runs; we answer a Stripe URL
 //   POST /stripe/webhook    Stripe says it is paid; we redraw the poster and send it to print
+//   POST /prodigi/webhook   the printer reports on an order; a stuck one goes to a person
 //   GET  /artwork/:id/:t    the printer fetches the file
 //   GET  /admin/attention   paid orders a person has to look at
 //
@@ -15,7 +16,7 @@ import { POSTER_KINDS, PRINT_SCALE, type PosterKind, composePoster } from "../..
 import { encodePng } from "../../src/render/png";
 import type { Deps, Env } from "./env";
 import { MAX_FULFIL_ATTEMPTS, type Order, flagAttention, listAttention, loadOrder, saveOrder } from "./orders";
-import { createPrintOrder } from "./prodigi";
+import { createPrintOrder, readPrintOrder } from "./prodigi";
 import { type CheckoutSession, ProviderError, createCheckoutSession, sameString, shippingOf, verifyWebhook } from "./stripe";
 
 /** A garden link is at most 60,000 characters; anything much larger is not an order. */
@@ -143,6 +144,35 @@ async function stripeWebhook(request: Request, env: Env, deps: Deps): Promise<Re
   return fulfil(env, deps, order, session);
 }
 
+/**
+ * The printer accepts an order before it knows it can make it. What happens next (a hold on
+ * payment, a refusal, a cancellation) only arrives here, so this is where a paid order that
+ * will not be printed is caught instead of going unnoticed.
+ */
+async function prodigiWebhook(request: Request, env: Env, deps: Deps): Promise<Response> {
+  const payload = await request.text();
+  if (!(await verifyWebhook(payload, request.headers.get("x-prodigi-signature"), env.PRODIGI_WEBHOOK_SECRET, deps.now()))) {
+    return json({ error: "BAD_SIGNATURE" }, 400);
+  }
+  const event = JSON.parse(payload) as { data?: { orderId?: unknown } };
+  const printOrderId = event.data?.orderId;
+  if (typeof printOrderId !== "string") return json({ received: true, ignored: true }, 200);
+
+  let state: Awaited<ReturnType<typeof readPrintOrder>>;
+  try {
+    state = await readPrintOrder(env, deps, printOrderId);
+  } catch (error) {
+    if (!(error instanceof ProviderError)) throw error;
+    // Could not read the order now: answer an error so the delivery is tried again.
+    return json({ error: "PRINTER_UNAVAILABLE" }, 503);
+  }
+  if (state.orderId === null || state.trouble === null) return json({ received: true }, 200);
+  const order = await loadOrder(env, state.orderId);
+  if (order === null) return json({ received: true, ignored: true }, 200);
+  await flagAttention(env, order.id, state.trouble, order);
+  return json({ received: true }, 200);
+}
+
 async function artwork(env: Env, id: string, token: string): Promise<Response> {
   const order = await loadOrder(env, id);
   if (order === null || !sameString(order.artworkToken, token)) return new Response("not found", { status: 404 });
@@ -158,6 +188,7 @@ export async function handle(request: Request, env: Env, deps: Deps): Promise<Re
     if (request.method === "POST") return checkout(request, env, deps);
   }
   if (url.pathname === "/stripe/webhook" && request.method === "POST") return stripeWebhook(request, env, deps);
+  if (url.pathname === "/prodigi/webhook" && request.method === "POST") return prodigiWebhook(request, env, deps);
   const artworkMatch = /^\/artwork\/([\w-]+)\/([\w-]+)\.png$/.exec(url.pathname);
   if (artworkMatch !== null && request.method === "GET") return artwork(env, artworkMatch[1]!, artworkMatch[2]!);
   if (url.pathname === "/admin/attention" && request.method === "GET") {
