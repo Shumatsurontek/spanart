@@ -24,7 +24,9 @@ bucket_name = "spanart-artwork"
 STRIPE_PRICE_ID = "price_REPLACE"
 # Sandbox first (its key starts with test_). Live is https://api.prodigi.com/v4.0, with the live key.
 PRODIGI_BASE_URL = "https://api.sandbox.prodigi.com/v4.0"
-PRODIGI_SKU = "REPLACE_WITH_THE_30x40_POSTER_SKU"
+# Matte art paper, 200 gsm, 30 x 40 cm. The budget poster is GLOBAL-BLP-12X16 with
+# PRODIGI_ATTRIBUTES = '{"paperType":"BLP"}'.
+PRODIGI_SKU = "GLOBAL-FAP-12X16"
 PRODIGI_SHIPPING_METHOD = "Standard"
 # Attributes the chosen product requires, as JSON. The budget poster needs a paper type.
 PRODIGI_ATTRIBUTES = '{}'
