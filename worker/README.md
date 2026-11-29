@@ -165,9 +165,13 @@ themselves: keep enough on the card, and convert when you choose to.
   sweep found it on the chain, printed the right order, and the same transaction was refused
   for the other one.
 
+- **The printer's side over the public internet**, same setup with the local Worker reachable
+  through a temporary tunnel: Prodigi's sandbox downloaded the file from `/artwork/…`
+  (`downloadAssets: Complete`), its callbacks reached `/prodigi/callback/<token>`, and an
+  order cancelled in the sandbox showed up in `/admin/attention` as `printer_cancelled`.
+
 ## Not verified yet
 
 Nobody has bought a poster with a real wallet on a public network, test or main, and nothing
-has run on Cloudflare itself. That purchase is the first thing to do after deploying. Also untested for
-real: Prodigi's callbacks reaching a deployed Worker, CPU time on a real Worker, and a
-Durable Object in production rather than in the local runtime.
+has run on Cloudflare itself: CPU time on a real Worker and the Durable Object in production
+are only known from the local runtime. That purchase is the first thing to do after deploying.
