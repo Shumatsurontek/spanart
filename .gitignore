@@ -5,3 +5,6 @@ gallery/
 out/
 site/
 .wrangler/
+# Local keys. Never committed.
+.env
+.env.*
