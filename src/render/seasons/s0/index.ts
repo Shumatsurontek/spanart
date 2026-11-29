@@ -2,8 +2,9 @@ import { signalsDigest } from "../../../canonical";
 import { SpanartError } from "../../../errors";
 import { MAX_NODES } from "../../../limits";
 import type { RunSignals } from "../../../signals";
-import type { Grammar, Season } from "../../season";
+import type { Grammar, Season, Trace } from "../../season";
 import { GRID, MAX_NODES_DRAWN } from "./grid";
+import type { Canvas } from "./canvas";
 import { renderGrowth } from "./growth";
 import { PALETTE, PALETTE_ID, TOOL_COLOR } from "./palette";
 import { Prng } from "./prng";
@@ -18,14 +19,19 @@ export const season0: Season = {
   paletteId: PALETTE_ID,
   palette: PALETTE,
   toolColor: TOOL_COLOR,
-  render(signals: RunSignals, grammar: Grammar): Uint8Array {
-    switch (grammar) {
-      case "growth":
-        return renderGrowth(signals, new Prng(signalsDigest(signals)));
-      case "quilt":
-        return renderQuilt(signals);
-      default:
-        throw new SpanartError("UNKNOWN_GRAMMAR", String(grammar satisfies never));
-    }
+  trace(signals: RunSignals, grammar: Grammar): Trace {
+    const canvas = draw(signals, grammar);
+    return { pixels: canvas.pixels, ops: Uint32Array.from(canvas.ops), revealFrom: canvas.revealFrom };
   },
 };
+
+function draw(signals: RunSignals, grammar: Grammar): Canvas {
+  switch (grammar) {
+    case "growth":
+      return renderGrowth(signals, new Prng(signalsDigest(signals)));
+    case "quilt":
+      return renderQuilt(signals);
+    default:
+      throw new SpanartError("UNKNOWN_GRAMMAR", String(grammar satisfies never));
+  }
+}

@@ -82,7 +82,7 @@ function smallTile(canvas: Canvas, node: SignalNode, x: number, y: number, w: nu
   if (node.status === "error") canvas.rect(x, y, w, 1, C.red);
 }
 
-export function renderQuilt(signals: RunSignals): Uint8Array {
+export function renderQuilt(signals: RunSignals): Canvas {
   const count = signals.nodes.length;
   const tier = TIERS.find((candidate) => count <= candidate.maxNodes);
   assert(tier !== undefined, "validated signals never exceed MAX_NODES_DRAWN");
@@ -105,5 +105,5 @@ export function renderQuilt(signals: RunSignals): Uint8Array {
     if (tier.tileW >= 8) glyphTile(canvas, node, x, y, tier.tileW);
     else smallTile(canvas, node, x, y, tier.tileW, tier.tileH);
   }
-  return canvas.pixels;
+  return canvas;
 }

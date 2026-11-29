@@ -1,10 +1,10 @@
 import lock from "../../seasons.lock.json";
 import { SpanartError } from "../errors";
 import type { RunSignals } from "../signals";
-import { GRAMMARS, type Grammar, type Season } from "./season";
+import { GRAMMARS, type Grammar, type Season, type Trace } from "./season";
 import { season0 } from "./seasons/s0";
 
-export { GRAMMARS, type Grammar, type Season };
+export { GRAMMARS, type Grammar, type Season, type Trace };
 
 const SEASONS: ReadonlyMap<number, Season> = new Map([[season0.id, season0]]);
 
@@ -30,7 +30,12 @@ export function seasonOf(id: number): Season {
 
 /** Pure within a season: the same signals and grammar give the same palette-index buffer. */
 export function render(signals: RunSignals, grammar: Grammar, season: number): Uint8Array {
-  return seasonOf(season).render(signals, grammar);
+  return seasonOf(season).trace(signals, grammar).pixels;
+}
+
+/** The piece plus its drawing order, for animation. */
+export function trace(signals: RunSignals, grammar: Grammar, season: number): Trace {
+  return seasonOf(season).trace(signals, grammar);
 }
 
 function lockEntry(season: number): LockEntry {

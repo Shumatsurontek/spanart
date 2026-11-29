@@ -255,10 +255,11 @@ function paintGround(canvas: Canvas, prng: Prng): void {
   for (let i = 0; i < blades; i++) canvas.set(prng.int(GRID), HORIZON - 1, C.leafDark);
 }
 
-export function renderGrowth(signals: RunSignals, prng: Prng): Uint8Array {
+export function renderGrowth(signals: RunSignals, prng: Prng): Canvas {
   const canvas = new Canvas();
   paintSky(canvas, prng, signals);
   paintGround(canvas, prng);
+  canvas.endBackdrop();
 
   const tree = toTree(signals);
   const plant = new Plant(canvas, prng);
@@ -266,5 +267,5 @@ export function renderGrowth(signals: RunSignals, prng: Prng): Uint8Array {
   if (tree.children.length === 0) plant.lone(tree.node, baseX, TRUNK_BASE_Y);
   else plant.grow(tree, baseX << 8, TRUNK_BASE_Y << 8, UP, TRUNK_BUDGET, 0);
   plant.finish();
-  return canvas.pixels;
+  return canvas;
 }

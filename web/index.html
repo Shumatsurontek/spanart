@@ -4,150 +4,161 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>spanart · your agent run, grown into a plant</title>
-    <meta name="description" content="Drop an AI agent session and get a deterministic pixel-art plant drawn from its structure. Runs in your browser." />
-    <style>
-      :root {
-        --night: #0b0c1e;
-        --deep: #151a3a;
-        --sky: #232b5c;
-        --haze: #8f93c9;
-        --white: #f6f4ff;
-        --amber: #ffb347;
-        --red: #e23d4d;
-        --leaf: #58a55c;
-      }
-      * { box-sizing: border-box; }
-      body {
-        margin: 0;
-        background: var(--night);
-        color: var(--white);
-        font: 15px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      }
-      main { max-width: 1040px; margin: 0 auto; padding: 32px 20px 80px; }
-      h1 { font-size: 28px; margin: 0; letter-spacing: -0.5px; }
-      h2 { font-size: 16px; margin: 40px 0 12px; }
-      p { margin: 6px 0; }
-      .muted { color: var(--haze); }
-      a { color: var(--amber); }
-      code { background: var(--deep); padding: 1px 5px; border-radius: 3px; }
-      canvas { image-rendering: pixelated; display: block; }
-      button, .button {
-        font: inherit;
-        color: var(--white);
-        background: var(--sky);
-        border: 1px solid var(--haze);
-        border-radius: 4px;
-        padding: 7px 12px;
-        cursor: pointer;
-        text-decoration: none;
-        display: inline-block;
-      }
-      button:hover, .button:hover { border-color: var(--white); }
-      button.primary, .button.primary { background: var(--amber); border-color: var(--amber); color: var(--night); font-weight: 600; }
-      button[aria-pressed="true"] { border-color: var(--amber); color: var(--amber); }
-      [hidden] { display: none !important; }
-
-      #drop {
-        margin-top: 24px;
-        border: 2px dashed var(--haze);
-        border-radius: 8px;
-        padding: 28px 20px;
-        text-align: center;
-        background: var(--deep);
-      }
-      #drop.over { border-color: var(--amber); }
-      #drop .actions { margin: 14px 0 6px; display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
-      #status { min-height: 22px; margin-top: 12px; }
-      #status.error { color: var(--red); }
-
-      #piece { display: grid; grid-template-columns: minmax(0, 512px) minmax(0, 1fr); gap: 28px; align-items: start; }
-      #art { width: 100%; height: auto; aspect-ratio: 1; border-radius: 6px; }
-      #title { font-size: 22px; margin: 0 0 4px; }
-      dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 14px; margin: 12px 0; }
-      dt { color: var(--haze); }
-      dd { margin: 0; }
-      .row { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
-      #legend { color: var(--haze); font-size: 13px; padding-left: 18px; margin: 12px 0; }
-      details { margin-top: 12px; }
-      pre { background: var(--deep); padding: 10px; border-radius: 4px; overflow-x: auto; font-size: 12px; margin: 8px 0; }
-
-      #gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 12px; }
-      #gallery button { padding: 6px; text-align: left; background: var(--deep); font-size: 12px; }
-      #gallery button:disabled { opacity: 0.45; cursor: not-allowed; }
-      #gallery canvas { width: 100%; height: auto; aspect-ratio: 1; border-radius: 3px; margin-bottom: 4px; }
-
-      @media (max-width: 760px) { #piece { grid-template-columns: 1fr; } }
-    </style>
+    <meta name="description" content="Drop an AI agent session and watch it grow into a pixel-art plant: leaves are model calls, blossoms are tool calls, scars are failures. Runs in your browser." />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="spanart · your agent run, grown into a plant" />
+    <meta property="og:description" content="Leaves are model calls, blossoms are tool calls, scars are failures. Same run, same plant, every time." />
+    <meta property="og:url" content="%SITE_URL%" />
+    <meta property="og:image" content="%SITE_URL%og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" type="image/png" href="./favicon.png" />
+    <link rel="stylesheet" href="./style.css" />
   </head>
   <body>
-    <main>
-      <h1>spanart</h1>
-      <p class="muted">Your agent run, grown into a plant. Same run, same plant, every time.</p>
+    <div id="dragOverlay" hidden><p>Drop it. It stays in your browser.</p></div>
 
-      <section id="drop">
-        <p><strong>Drop a Claude Code session</strong> (<code>.jsonl</code>) or an OpenTelemetry trace file.</p>
-        <div class="actions">
-          <button id="pick" class="primary">Choose a file</button>
-          <button id="sample">Try a sample</button>
+    <header class="top">
+      <a class="wordmark" href="./">spanart</a>
+      <nav>
+        <a href="#how">How it works</a>
+        <a href="https://github.com/Shumatsurontek/spanart">GitHub</a>
+      </nav>
+    </header>
+
+    <main>
+      <section class="hero">
+        <div class="hero-copy">
+          <p class="eyebrow" id="seasonTag"></p>
+          <h1>Your agent run, grown into a plant.</h1>
+          <p class="lede">
+            Drop a Claude Code session. Every model call becomes a leaf, every tool call a blossom, every failure a scar. Same run, same plant, every time.
+          </p>
+          <div class="row">
+            <button id="pick" class="primary">Grow yours</button>
+            <button id="sample">Try a sample</button>
+          </div>
+          <input id="file" type="file" accept=".jsonl,.json" hidden />
+          <p class="fine">Read in your browser, never uploaded. Only the structure of the run is used, never its text.</p>
+          <p id="status" role="status" aria-live="polite"></p>
+          <details class="fine">
+            <summary>Where is my session file?</summary>
+            <p>Claude Code keeps one <code>.jsonl</code> per session in <code>~/.claude/projects/&lt;project&gt;/</code>. In the macOS file dialog, press <kbd>⌘</kbd><kbd>⇧</kbd><kbd>G</kbd> and paste <code>~/.claude/projects/</code>. An OpenTelemetry trace file from the Collector works too.</p>
+          </details>
         </div>
-        <input id="file" type="file" accept=".jsonl,.json" hidden />
-        <p class="muted">Sessions live in <code>~/.claude/projects/</code>. In the macOS file dialog, press ⌘⇧G and paste that path.</p>
-        <p class="muted">The file is read in your browser. It is never uploaded: only its structure is used, never its text.</p>
-        <p id="status" role="status"></p>
+        <figure class="specimen" id="heroFigure">
+          <canvas id="heroArt" width="64" height="64" role="img" aria-label="An example plant growing"></canvas>
+          <figcaption id="heroCaption"></figcaption>
+        </figure>
       </section>
 
       <section id="pieceSection" hidden>
-        <h2 id="pieceHeading">Your piece</h2>
-        <div id="piece">
-          <canvas id="art" width="64" height="64"></canvas>
-          <div>
-            <p id="title"></p>
+        <div class="piece">
+          <figure class="specimen">
+            <canvas id="art" width="64" height="64" role="img"></canvas>
+          </figure>
+          <div class="piece-info">
+            <p class="eyebrow" id="pieceKicker">Your piece</p>
+            <h2 id="title"></h2>
             <p id="subtitle" class="muted"></p>
-            <dl id="traits"></dl>
+            <ul id="traits" class="chips"></ul>
             <div class="row">
-              <button id="grammarGrowth" aria-pressed="true">Plant</button>
-              <button id="grammarQuilt" aria-pressed="false">Tablet</button>
+              <button id="copyLink" class="primary">Copy link</button>
+              <a id="postX" class="button" target="_blank" rel="noopener">Post on X</a>
+              <a id="mint" class="button accent" target="_blank" rel="noopener" hidden>Mint this piece</a>
             </div>
             <div class="row">
-              <button id="downloadPng">Download PNG</button>
-              <button id="downloadCard">Download share card</button>
-              <button id="copyLink">Copy link</button>
-              <a id="mint" class="button primary" target="_blank" rel="noopener" hidden>Mint this piece</a>
+              <button id="downloadGif">Download GIF</button>
+              <button id="downloadCard">Share card</button>
+              <button id="downloadPng">PNG</button>
             </div>
+            <div class="row">
+              <button id="replay">Replay</button>
+              <span class="segmented" role="group" aria-label="Style">
+                <button id="grammarGrowth" aria-pressed="true">Plant</button>
+                <button id="grammarQuilt" aria-pressed="false">Tablet</button>
+              </span>
+            </div>
+            <p id="pieceStatus" class="fine" role="status" aria-live="polite"></p>
             <a id="makeYours" class="button primary" href="./" hidden>Grow your own</a>
-            <ul id="legend">
-              <li>Leaves are model calls: more tokens, more leaves.</li>
-              <li>Blossoms are tool calls, coloured by kind of tool; a longer call grows a longer twig.</li>
-              <li>A dead twig with a red tip is a call that failed. A red petal falls on the grass below it.</li>
-              <li>A twig with a pale echo is a retry.</li>
-              <li>The moon is fuller the longer the run lasted. More tokens, more stars.</li>
-            </ul>
             <details>
               <summary>Proof</summary>
-              <p class="muted">These digests tie the image to its signals and to the renderer. They do not prove the signals came from a real run.</p>
+              <p class="fine">These digests tie the image to its signals and to the season that drew it. They do not prove the signals came from a real run.</p>
               <pre id="manifest"></pre>
-              <button id="downloadSignals">Download signals.json</button>
-              <button id="downloadManifest">Download manifest.json</button>
+              <div class="row">
+                <button id="downloadSignals">signals.json</button>
+                <button id="downloadManifest">manifest.json</button>
+              </div>
             </details>
           </div>
         </div>
       </section>
 
       <section id="gallerySection" hidden>
-        <h2 id="galleryHeading">Turns</h2>
-        <p id="galleryNote" class="muted"></p>
-        <div id="gallery"></div>
+        <div class="section-head">
+          <div>
+            <h2>This session's garden</h2>
+            <p id="galleryNote" class="muted"></p>
+          </div>
+          <div class="row">
+            <span class="segmented" role="group" aria-label="Order">
+              <button id="sortOrder" aria-pressed="true">In order</button>
+              <button id="sortSize" aria-pressed="false">Largest first</button>
+            </span>
+            <button id="downloadGarden">Download the garden</button>
+          </div>
+        </div>
+        <div id="gallery" class="grid"></div>
       </section>
 
-      <section>
-        <h2>Verify a piece</h2>
-        <p class="muted">Pick a <code>manifest.json</code> and its <code>signals.json</code>. The piece is redrawn here and compared.</p>
-        <div class="row">
-          <input id="verifyFiles" type="file" accept=".json" multiple />
+      <section class="showcase" aria-labelledby="showcaseHeading">
+        <h2 id="showcaseHeading">No two runs grow alike</h2>
+        <p class="muted">Six made-up runs, six plants. The colour of the blossoms is the kind of tool the agent used most.</p>
+        <div id="showcase" class="grid"></div>
+      </section>
+
+      <section id="how">
+        <h2>How it works</h2>
+        <div class="steps">
+          <article>
+            <h3>It reads the shape, not the words</h3>
+            <p>From a run, spanart keeps a closed list of numbers and categories: how many steps, which kind of tool, how long, how many tokens, what failed. No prompt, no answer, no file name. It happens in your browser.</p>
+          </article>
+          <article>
+            <h3>The shape grows a plant</h3>
+            <p>A pure function draws it. The same run always gives the same pixels, so a piece is not a random picture of your run: it is your run, and anyone holding its numbers can redraw it and check.</p>
+          </article>
+          <article>
+            <h3>Seasons close</h3>
+            <p>The look evolves by seasons. A piece is always redrawn by the season that made it, and once a season is frozen its code never changes again. This is season 0, a preview: its look may still move.</p>
+          </article>
         </div>
-        <p id="verifyStatus" role="status"></p>
+
+        <h3>Reading a plant</h3>
+        <ul class="legend">
+          <li><span class="swatch" data-color="leaf"></span>Leaves are model calls. More tokens, more leaves.</li>
+          <li><span class="swatch" data-color="red"></span>A dead twig with a red tip is a call that failed. A red petal falls on the grass below it.</li>
+          <li><span class="swatch" data-color="haze"></span>A twig with a pale echo is a retry.</li>
+          <li><span class="swatch" data-color="white"></span>The moon is fuller the longer the run lasted. More tokens, more stars.</li>
+        </ul>
+        <p class="muted">Blossoms are tool calls. Their colour is the kind of tool, and a longer call grows a longer twig:</p>
+        <ul id="toolLegend" class="chips"></ul>
+
+        <details>
+          <summary>Verify a piece</summary>
+          <p class="fine">Pick a <code>manifest.json</code> and its <code>signals.json</code>. The piece is redrawn here and compared.</p>
+          <input id="verifyFiles" type="file" accept=".json" multiple aria-label="Manifest and signals files" />
+          <p id="verifyStatus" role="status" aria-live="polite"></p>
+        </details>
       </section>
     </main>
+
+    <footer>
+      <p>spanart is open to read on <a href="https://github.com/Shumatsurontek/spanart">GitHub</a>, with its <a href="https://github.com/Shumatsurontek/spanart/blob/main/SPEC.md">protocol</a>. No cookies, no tracking, no upload.</p>
+    </footer>
+
+    <script type="application/json" id="showcaseData">%SHOWCASE%</script>
     <script type="module" src="./main.js"></script>
   </body>
 </html>

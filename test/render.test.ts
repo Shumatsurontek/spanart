@@ -127,3 +127,28 @@ describe("seasons", () => {
     expectCode(() => verifyPiece({ ...manifest, season: 7 }, signals), "UNKNOWN_SEASON");
   });
 });
+
+describe("drawing order", () => {
+  for (const grammar of GRAMMARS) {
+    test(`${grammar}: replaying the journal redraws the piece exactly`, async () => {
+      const { trace } = await import("../src/render");
+      const { replayOps } = await import("../src/render/season");
+      for (const run of RUNS) {
+        const drawn = trace(signalsOf(run), grammar, SEASON);
+        const replayed = new Uint8Array(drawn.pixels.length);
+        replayOps(replayed, drawn.ops, 0, drawn.ops.length);
+        expect(Buffer.from(replayed).equals(Buffer.from(drawn.pixels))).toBe(true);
+        expect(drawn.revealFrom).toBeLessThan(drawn.ops.length);
+      }
+    });
+  }
+
+  test("the plant's backdrop is the sky and the soil, complete before the plant starts", async () => {
+    const { trace } = await import("../src/render");
+    const { replayOps } = await import("../src/render/season");
+    const drawn = trace(signalsOf("nominal"), "growth", SEASON);
+    const backdrop = new Uint8Array(drawn.pixels.length).fill(255);
+    replayOps(backdrop, drawn.ops, 0, drawn.revealFrom);
+    expect(backdrop.includes(255)).toBe(false);
+  });
+});

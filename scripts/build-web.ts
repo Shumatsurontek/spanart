@@ -1,13 +1,28 @@
-// Builds the static site into site/: one HTML file, one script, one sample.
+// Builds the static site into site/.
 //   bun run build:web
+//   SITE_URL=https://example.org/ bun run build:web    (absolute URL for link previews)
 
-import { copyFileSync, mkdirSync, rmSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { showcaseSignals } from "../fixtures/showcase";
+import { encodePiece } from "../src/codec";
+import { DEFAULT_SEASON, render, seasonOf } from "../src/render";
+import { encodePng } from "../src/render/png";
+
+const DEFAULT_SITE_URL = "https://shumatsurontek.github.io/spanart/";
+const OG_WIDTH = 1200;
+const OG_HEIGHT = 630;
+const OG_SCALE = 8;
+const OG_GAP = 48;
+const FAVICON_SCALE = 1;
 
 const root = join(import.meta.dir, "..");
 const out = join(root, "site");
+const siteUrl = process.env.SITE_URL ?? DEFAULT_SITE_URL;
+if (!siteUrl.endsWith("/")) throw new Error("SITE_URL must end with a slash");
+
 rmSync(out, { recursive: true, force: true });
-mkdirSync(out, { recursive: true });
+mkdirSync(join(out, "fonts"), { recursive: true });
 
 const result = await Bun.build({
   entrypoints: [join(root, "src", "web", "main.ts")],
@@ -20,6 +35,44 @@ if (!result.success) {
   process.exit(1);
 }
 
-copyFileSync(join(root, "web", "index.html"), join(out, "index.html"));
+// The landing page's examples travel as permalinks: the page decodes and draws them with
+// the same code path as any shared piece, so they cannot drift from what visitors get.
+const season = seasonOf(DEFAULT_SEASON);
+const showcase = showcaseSignals();
+const links = showcase.map((signals) => encodePiece({ signals, season: season.id, grammar: "growth" }));
+
+const html = readFileSync(join(root, "web", "index.html"), "utf8")
+  .replaceAll("%SITE_URL%", siteUrl)
+  .replace("%SHOWCASE%", JSON.stringify(links));
+if (html.includes("%")) {
+  const leftover = /%[A-Z_]+%/.exec(html);
+  if (leftover) throw new Error(`unreplaced placeholder ${leftover[0]} in index.html`);
+}
+writeFileSync(join(out, "index.html"), html);
+copyFileSync(join(root, "web", "style.css"), join(out, "style.css"));
+copyFileSync(join(root, "web", "fonts", "PixelifySans.ttf"), join(out, "fonts", "PixelifySans.ttf"));
+copyFileSync(join(root, "web", "fonts", "OFL.txt"), join(out, "fonts", "OFL.txt"));
 copyFileSync(join(root, "fixtures", "session.claude.jsonl"), join(out, "sample.jsonl"));
+
+// Link-preview image: two example plants side by side on the night background. No canvas
+// in Bun, so it is composed as palette indices and written by the same PNG encoder.
+const side = season.grid * OG_SCALE;
+const og = new Uint8Array(OG_WIDTH * OG_HEIGHT);
+const left = Math.floor((OG_WIDTH - 2 * side - OG_GAP) / 2);
+const top = Math.floor((OG_HEIGHT - side) / 2);
+[showcase[0]!, showcase[4]!].forEach((signals, slot) => {
+  const pixels = render(signals, "growth", season.id);
+  const originX = left + slot * (side + OG_GAP);
+  for (let y = 0; y < side; y++) {
+    const sourceRow = Math.floor(y / OG_SCALE) * season.grid;
+    for (let x = 0; x < side; x++) og[(top + y) * OG_WIDTH + originX + x] = pixels[sourceRow + Math.floor(x / OG_SCALE)]!;
+  }
+});
+writeFileSync(join(out, "og.png"), encodePng({ pixels: og, width: OG_WIDTH, height: OG_HEIGHT, palette: season.palette }, 1));
+writeFileSync(
+  join(out, "favicon.png"),
+  encodePng({ pixels: render(showcase[3]!, "growth", season.id), width: season.grid, height: season.grid, palette: season.palette }, FAVICON_SCALE),
+);
+
 for (const output of result.outputs) console.log(`${output.path.replace(`${root}/`, "")}  ${Math.round(output.size / 1024)} KB`);
+console.log(`site/ built for ${siteUrl} with ${links.length} showcase pieces`);

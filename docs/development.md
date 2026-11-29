@@ -23,13 +23,18 @@ A new look is a new directory `s<n+1>`, registered in `src/render/index.ts`.
 ## The page
 
 ```bash
-bun run build:web         # site/: index.html, main.js, sample.jsonl
+bun run build:web         # site/: page, script, styles, font, sample, og.png, favicon
 bun run serve             # http://localhost:4173
 ```
 
-Static, no backend. A dropped file is streamed and reduced in the browser; nothing is
-uploaded. "Copy link" puts the signals in the URL fragment, which redraws the piece for
-whoever opens it. `src/web/config.ts` holds the two deploy-time settings, both empty here:
+Static, no backend, no third-party request (the font is self-hosted, under the OFL in
+`web/fonts/`). A dropped file is streamed and reduced in the browser; nothing is uploaded.
+"Copy link" puts the piece (season, grammar, signals) in the URL fragment, which redraws it
+for whoever opens it. A piece can be downloaded as a PNG, a share card, or a GIF of the plant
+growing, replayed from the order the renderer drew it in; a session can be downloaded as one
+"garden" poster. The landing examples come from `fixtures/showcase.ts` and are baked into the
+HTML as permalinks at build time. Pushing to `main` deploys to GitHub Pages once the
+typecheck and the tests pass. `src/web/config.ts` holds the two deploy-time settings, both empty here:
 the waitlist URL behind the Mint button, and an event counter that receives event names only.
 
 ## A Claude Code session from the terminal
@@ -86,7 +91,9 @@ bun run cli gallery fixtures data
 | `src/input.ts` | detects the format, feeds either adapter line by line |
 | `src/codec.ts` | signals to a permalink fragment and back |
 | `src/traits.ts` | title and traits, from the signals alone |
-| `src/web/`, `web/` | the static page |
+| `src/web/`, `web/` | the static page: entry point, piece view, gallery, garden, share card, animation |
+| `src/render/gif.ts` | animated GIF encoder (presentation, outside the seasons) |
+| `fixtures/showcase.ts` | the made-up runs shown on the landing page |
 | `src/signals.ts` | prune, fold, retry, quantize, bounds; the closed schema |
 | `src/canonical.ts`, `src/hash.ts` | JCS + sha256, the same in Bun and the browser |
 | `src/render/seasons/s<n>/` | one season: its grammars, palette, grid, prng; self-contained |

@@ -20,5 +20,29 @@ export interface Season {
   readonly palette: readonly Rgb[];
   /** Palette index of each tool class, for legends. */
   readonly toolColor: Readonly<Record<ToolClass, number>>;
-  render(signals: RunSignals, grammar: Grammar): Uint8Array;
+  /** The piece and how it was drawn. `pixels` alone is the piece; the rest serves animation. */
+  trace(signals: RunSignals, grammar: Grammar): Trace;
+}
+
+export interface Trace {
+  /** Palette indices, row-major: the piece. */
+  pixels: Uint8Array;
+  /** Every pixel write in drawing order, packed with packOp. */
+  ops: Uint32Array;
+  /** Writes before this index are the backdrop, shown at once rather than animated. */
+  revealFrom: number;
+}
+
+const OP_INDEX_BITS = 16; // room for a 256 x 256 grid
+
+export function packOp(pixelIndex: number, color: number): number {
+  return (color << OP_INDEX_BITS) | pixelIndex;
+}
+
+/** Apply writes [from, to) to `pixels`. Replaying a whole trace onto zeros gives trace.pixels. */
+export function replayOps(pixels: Uint8Array, ops: Uint32Array, from: number, to: number): void {
+  for (let i = from; i < to; i++) {
+    const op = ops[i]!;
+    pixels[op & ((1 << OP_INDEX_BITS) - 1)] = op >>> OP_INDEX_BITS;
+  }
 }

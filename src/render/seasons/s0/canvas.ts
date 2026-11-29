@@ -1,12 +1,27 @@
+import { packOp } from "../../season";
 import { GRID } from "./grid";
 
 /** A GRID x GRID buffer of palette indices. Drawing outside the grid is clipped. */
 export class Canvas {
   readonly pixels = new Uint8Array(GRID * GRID);
+  /**
+   * Every pixel write, in drawing order, packed with packOp. Replaying them redraws the
+   * piece stroke by stroke, which is what the growth animation and the GIF do.
+   */
+  readonly ops: number[] = [];
+  /** Writes before this index are the backdrop: shown at once, not animated. */
+  revealFrom = 0;
 
   set(x: number, y: number, color: number): void {
     if (x < 0 || y < 0 || x >= GRID || y >= GRID) return;
-    this.pixels[y * GRID + x] = color;
+    const index = y * GRID + x;
+    this.pixels[index] = color;
+    this.ops.push(packOp(index, color));
+  }
+
+  /** Everything drawn so far is backdrop; what follows is the subject. */
+  endBackdrop(): void {
+    this.revealFrom = this.ops.length;
   }
 
   get(x: number, y: number): number {
