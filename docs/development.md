@@ -99,7 +99,9 @@ bun run cli gallery fixtures data
 | `src/adapters/genai.ts` | span to `kind` / `toolClass` |
 | `src/adapters/claude-code.ts` | session log to the same spans, one run per turn |
 | `src/adapters/tool-class.ts` | tool name to tool class, shared by both adapters |
-| `src/input.ts` | detects the format, feeds either adapter line by line |
+| `src/adapters/generic.ts` | reads any JSON export of a span tree by recognising its fields |
+| `src/adapters/profiles.ts` | exact field maps for formats we hold a real sample of |
+| `src/input.ts` | detects the format and feeds the right reader, line by line where possible |
 | `src/codec.ts` | signals to a permalink fragment and back |
 | `src/traits.ts` | title and traits, from the signals alone |
 | `src/month.ts` | scans `~/.claude/projects` for the last weeks of sessions (Node only) |

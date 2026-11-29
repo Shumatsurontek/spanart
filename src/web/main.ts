@@ -33,6 +33,7 @@ async function readRunsFromStream(stream: ReadableStream<Uint8Array>): Promise<R
 
 async function openStream(stream: ReadableStream<Uint8Array>): Promise<void> {
   setStatus("status", "Reading…");
+  el("readNote").textContent = "";
   try {
     showRuns(await readRunsFromStream(stream));
   } catch (error) {

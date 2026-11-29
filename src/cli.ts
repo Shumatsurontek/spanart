@@ -94,6 +94,7 @@ function describe(signals: RunSignals): string {
 function list(file: string): void {
   const set = load(file);
   console.log(`${set.adapter}, ${set.runs.length} runs`);
+  for (const note of set.notes) console.log(note);
   for (const run of set.runs) {
     let summary: string;
     try {

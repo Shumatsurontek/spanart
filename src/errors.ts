@@ -20,7 +20,8 @@ export type ErrorCode =
   | "PERMALINK_TOO_LONG"
   | "GARDEN_SIZE"
   | "TOO_MANY_SESSION_FILES"
-  | "NO_SESSIONS";
+  | "NO_SESSIONS"
+  | "UNKNOWN_FORMAT";
 
 /** An operating error with a stable code, so callers branch on the code and not on the text. */
 export class SpanartError extends Error {

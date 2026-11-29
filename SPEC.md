@@ -61,6 +61,29 @@ Only types, timestamps, ids, usage, tool names and `is_error` are read. Never te
 
 Measured on 1,701 turns from 153 real session files: 1,697 extract; 4 exceed 512 nodes.
 
+### Any other JSON export of spans (`generic/0`)
+
+Most tracing tools export the same thing under different names. A generic engine finds the
+records (the largest array of objects, or one object per line), works out which field is the
+id, the parent, the start, the end, the kind, the name, the tokens and the error from closed
+lists of synonyms, and translates kind values through a closed vocabulary (`llm`,
+`generation`, `chat` are a model call; `tool`, `function` a tool; and so on). It reports what
+it understood, and refuses anything that does not come out as a tree, naming what is missing.
+
+- Fields are looked for on the record and in a closed list of structural containers
+  (`span`, `context`, `langsmith`, `attributes`…). Never in `inputs`, `outputs` or other
+  content, where a key called `id` would be someone's data.
+- A kind value in no vocabulary is plain structure, and is counted in the report.
+- A bare `duration` or `latency` is not read: its unit differs between tools.
+- **Without end times**, a span is taken to end when its next sibling starts, otherwise with
+  its parent. Durations are then estimates, and the report says so.
+- A status word (`error`, `failed`) is believed on a tool only: wrappers often repeat their
+  child's status, and one failure would become a stack of them.
+
+A format we hold a real sample of gets a **profile**, which fixes its fields instead of
+recognising them; the adapter id then names it. Today: the LangSmith trace export
+(`generic/0:langsmith-trace-export`), which has start times and no end times.
+
 ## 3. Reduction
 
 Agent frameworks wrap each model and tool call in many structural spans. Measured on a

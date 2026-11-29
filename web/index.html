@@ -43,9 +43,11 @@
           <p class="terminal">Or, in a terminal: <code>npx github:Shumatsurontek/spanart</code><br /><span class="fine">Your last 30 days with Claude Code, as a garden. It reads your sessions locally and opens this page.</span></p>
           <p class="fine">Read on your machine, never uploaded. Only the structure of the run is used, never its text.</p>
           <p id="status" role="status" aria-live="polite"></p>
+          <p id="readNote" class="fine" role="status" aria-live="polite"></p>
           <details class="fine">
-            <summary>Where is my session file?</summary>
-            <p>Claude Code keeps one <code>.jsonl</code> per session in <code>~/.claude/projects/&lt;project&gt;/</code>. In the macOS file dialog, press <kbd>⌘</kbd><kbd>⇧</kbd><kbd>G</kbd> and paste <code>~/.claude/projects/</code>. An OpenTelemetry trace file from the Collector works too.</p>
+            <summary>Where is my session file, and what else can I drop?</summary>
+            <p>Claude Code keeps one <code>.jsonl</code> per session in <code>~/.claude/projects/&lt;project&gt;/</code>. In the macOS file dialog, press <kbd>⌘</kbd><kbd>⇧</kbd><kbd>G</kbd> and paste <code>~/.claude/projects/</code>.</p>
+            <p>Other tools work too: a LangSmith trace export, OpenTelemetry trace lines, or any JSON export of spans that have an id, a parent and a start time. The page tells you how it read the file.</p>
           </details>
         </div>
         <figure class="specimen" id="heroFigure">

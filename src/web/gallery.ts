@@ -93,7 +93,7 @@ function showEntries(entries: Entry[]): void {
   const drawable = tiles.filter((tile) => tile.drawn !== null);
   if (drawable.length === 0) {
     el("gallerySection").hidden = true;
-    setStatus("status", tiles.length === 0 ? "No agent run found in this file." : `No run in this file could be drawn (${tiles[0]!.reason}).`, true);
+    setStatus("status", tiles.length === 0 ? "This file was read, but it holds no run that reached a model." : `No run in this file could be drawn (${tiles[0]!.reason}).`, true);
     return;
   }
   draw();
@@ -109,6 +109,8 @@ export function showRuns(set: RunSet): void {
   seasonId = DEFAULT_SEASON;
   origin = "yours";
   el("galleryHeading").textContent = "This session's garden";
+  // How the file was read, when that took any interpretation: a wrong reading must be visible.
+  el("readNote").textContent = set.notes.join(" ");
   showEntries(
     set.runs.map((run) => {
       try {
@@ -128,6 +130,7 @@ export function showGarden(garden: GardenRef): void {
   seasonId = seasonOf(garden.season).id;
   origin = "garden";
   el("galleryHeading").textContent = "A garden";
+  el("readNote").textContent = "";
   showEntries(garden.pieces.map((signals, index) => ({ id: `plant ${index + 1}`, size: signals.nodes.length, signals, reason: "" })));
 }
 
