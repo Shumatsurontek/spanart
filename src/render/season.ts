@@ -14,12 +14,16 @@ export type Rgb = readonly [number, number, number];
  */
 export interface Season {
   readonly id: number;
+  /** Printed on posters and cards, in capitals: "PREVIEW", "DECEMBER 2026". */
+  readonly name: string;
   /** Side of the square pixel grid. */
   readonly grid: number;
   readonly paletteId: string;
   readonly palette: readonly Rgb[];
   /** Palette index of each tool class, for legends. */
   readonly toolColor: Readonly<Record<ToolClass, number>>;
+  /** Palette indices for what surrounds a piece on a poster: the paper and three inks. */
+  readonly ink: Readonly<{ paper: number; text: number; accent: number; quiet: number }>;
   /** The piece and how it was drawn. `pixels` alone is the piece; the rest serves animation. */
   trace(signals: RunSignals, grammar: Grammar): Trace;
 }

@@ -8,8 +8,8 @@ import { showcaseSignals } from "../fixtures/showcase";
 import { encodePiece } from "../src/codec";
 import { DEFAULT_SEASON, render, seasonOf } from "../src/render";
 import { encodePng } from "../src/render/png";
+import { SITE_URL } from "../src/site";
 
-const DEFAULT_SITE_URL = "https://shumatsurontek.github.io/spanart/";
 const OG_WIDTH = 1200;
 const OG_HEIGHT = 630;
 const OG_SCALE = 8;
@@ -18,7 +18,7 @@ const FAVICON_SCALE = 1;
 
 const root = join(import.meta.dir, "..");
 const out = join(root, "site");
-const siteUrl = process.env.SITE_URL ?? DEFAULT_SITE_URL;
+const siteUrl = process.env.SITE_URL ?? SITE_URL;
 if (!siteUrl.endsWith("/")) throw new Error("SITE_URL must end with a slash");
 
 rmSync(out, { recursive: true, force: true });

@@ -6,7 +6,7 @@ import type { Grammar, Season, Trace } from "../../season";
 import { GRID, MAX_NODES_DRAWN } from "./grid";
 import type { Canvas } from "./canvas";
 import { renderGrowth } from "./growth";
-import { PALETTE, PALETTE_ID, TOOL_COLOR } from "./palette";
+import { C, PALETTE, PALETTE_ID, TOOL_COLOR } from "./palette";
 import { Prng } from "./prng";
 import { renderQuilt } from "./quilt";
 
@@ -15,10 +15,12 @@ if (MAX_NODES > MAX_NODES_DRAWN) throw new Error("assertion failed: season 0 can
 /** Season 0 is the preview season: not frozen, its look may still change. */
 export const season0: Season = {
   id: 0,
+  name: "PREVIEW",
   grid: GRID,
   paletteId: PALETTE_ID,
   palette: PALETTE,
   toolColor: TOOL_COLOR,
+  ink: { paper: C.night, text: C.white, accent: C.amber, quiet: C.teal },
   trace(signals: RunSignals, grammar: Grammar): Trace {
     const canvas = draw(signals, grammar);
     return { pixels: canvas.pixels, ops: Uint32Array.from(canvas.ops), revealFrom: canvas.revealFrom };

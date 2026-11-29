@@ -40,7 +40,8 @@
             <button id="sample">Try a sample</button>
           </div>
           <input id="file" type="file" accept=".jsonl,.json" hidden />
-          <p class="fine">Read in your browser, never uploaded. Only the structure of the run is used, never its text.</p>
+          <p class="terminal">Or, in a terminal: <code>npx github:Shumatsurontek/spanart</code><br /><span class="fine">Your last 30 days with Claude Code, as a garden. It reads your sessions locally and opens this page.</span></p>
+          <p class="fine">Read on your machine, never uploaded. Only the structure of the run is used, never its text.</p>
           <p id="status" role="status" aria-live="polite"></p>
           <details class="fine">
             <summary>Where is my session file?</summary>
@@ -72,6 +73,7 @@
               <button id="downloadGif">Download GIF</button>
               <button id="downloadCard">Share card</button>
               <button id="downloadPng">PNG</button>
+              <button id="posterPiece">Poster</button>
             </div>
             <div class="row">
               <button id="replay">Replay</button>
@@ -98,7 +100,7 @@
       <section id="gallerySection" hidden>
         <div class="section-head">
           <div>
-            <h2>This session's garden</h2>
+            <h2 id="galleryHeading">This session's garden</h2>
             <p id="galleryNote" class="muted"></p>
           </div>
           <div class="row">
@@ -106,10 +108,29 @@
               <button id="sortOrder" aria-pressed="true">In order</button>
               <button id="sortSize" aria-pressed="false">Largest first</button>
             </span>
-            <button id="downloadGarden">Download the garden</button>
+            <button id="posterGarden">Poster of this garden</button>
           </div>
         </div>
         <div id="gallery" class="grid"></div>
+      </section>
+
+      <section id="posterSection" hidden>
+        <div class="piece">
+          <figure class="specimen poster">
+            <img id="posterImage" alt="" />
+          </figure>
+          <div class="piece-info">
+            <p class="eyebrow">The print</p>
+            <h2 id="posterTitle"></h2>
+            <p id="posterDetail" class="muted"></p>
+            <div class="row">
+              <a id="orderPrint" class="button accent" target="_blank" rel="noopener" hidden>Order the print</a>
+              <button id="downloadPoster">Download the preview</button>
+            </div>
+            <p id="posterNote" class="fine"></p>
+            <p id="posterStatus" class="fine" role="status" aria-live="polite"></p>
+          </div>
+        </div>
       </section>
 
       <section class="showcase" aria-labelledby="showcaseHeading">

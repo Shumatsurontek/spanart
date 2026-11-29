@@ -1,16 +1,22 @@
+import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { canonicalSignals } from "./canonical";
 import { encodePiece } from "./codec";
 import { SpanartError } from "./errors";
 import { type RunSet, readRuns, selectRun } from "./input";
 import { type PieceSpec, buildPiece, pieceImage, verifyPiece } from "./manifest";
+import { DEFAULT_DAYS, type Month, collectMonth, gardenLink } from "./month";
 import { DEFAULT_SEASON, GRAMMARS, type Grammar, isGrammar, seasonOf } from "./render";
 import { encodePng } from "./render/png";
 import { type RunSignals, extractSignals } from "./signals";
+import { SITE_URL } from "./site";
 import { describeTraits } from "./traits";
 
-const USAGE = `spanart <command>
+const USAGE = `spanart                                       your last 30 days with Claude Code, as a garden
+spanart [--days n] [--dir path] [--no-open]   same, with options
+spanart <command>
 
 Input is a Claude Code session log (~/.claude/projects/<project>/<session>.jsonl, one
 piece per turn) or OTLP trace JSON lines from the Collector (one piece per trace).
@@ -24,6 +30,9 @@ piece per turn) or OTLP trace JSON lines from the Collector (one piece per trace
 `;
 
 const DEFAULT_SCALE = 16;
+/** Flags that take no value. */
+const BOOLEAN_FLAGS = new Set(["no-open"]);
+const TOP_SPECIES = 3;
 
 interface Args {
   positional: string[];
@@ -39,9 +48,14 @@ function parseArgs(argv: string[]): Args {
       positional.push(arg);
       continue;
     }
+    const name = arg.slice(2);
+    if (BOOLEAN_FLAGS.has(name)) {
+      flags.set(name, "true");
+      continue;
+    }
     const value = argv[++i];
     if (value === undefined) throw new Error(`missing value for ${arg}`);
-    flags.set(arg.slice(2), value);
+    flags.set(name, value);
   }
   return { positional, flags };
 }
@@ -173,8 +187,59 @@ ${cards.join("\n")}`;
   console.log(`${cards.length} runs -> ${join(outDir, "index.html")}`);
 }
 
+function formatCounts(counts: Map<string, number>): string {
+  return [...counts].map(([code, count]) => `${count} ${code}`).join(", ");
+}
+
+function printMonth(found: Month, days: number): void {
+  const steps = found.pieces.reduce((sum, piece) => sum + piece.traits.steps, 0);
+  const scars = found.pieces.reduce((sum, piece) => sum + piece.traits.scars, 0);
+  const species = new Map<string, number>();
+  for (const piece of found.pieces) species.set(piece.traits.species, (species.get(piece.traits.species) ?? 0) + 1);
+  const top = [...species].sort((a, b) => b[1] - a[1]).slice(0, TOP_SPECIES);
+  const largest = found.pieces.reduce((best, piece) => (piece.signals.nodes.length > best.signals.nodes.length ? piece : best));
+
+  console.log(`\nspanart · your last ${days} days with Claude Code\n`);
+  console.log(`  ${found.files} sessions, ${found.turns} turns, ${found.pieces.length} plants`);
+  if (found.undrawn.size > 0) console.log(`  not drawn: ${formatCounts(found.undrawn)}`);
+  if (found.unreadable.size > 0) console.log(`  sessions skipped: ${formatCounts(found.unreadable)}`);
+  console.log(`  ${steps} steps · ${scars} scars · ${top.map(([name, count]) => `${name} ×${count}`).join("  ")}`);
+  console.log(`  largest: "${largest.traits.title}"`);
+  console.log(`  ${SITE_URL}#s=${encodePiece({ signals: largest.signals, season: DEFAULT_SEASON, grammar: "growth" })}`);
+}
+
+/** Open a URL through a local redirect page: some shells cannot take a very long argument. */
+function openInBrowser(url: string): string {
+  const page = join(tmpdir(), `spanart-${process.pid}.html`);
+  writeFileSync(page, `<!doctype html><meta charset="utf-8"><title>spanart</title><script>location.replace(${JSON.stringify(url)})</script>`);
+  const [command, args] =
+    process.platform === "darwin" ? ["open", [page]] : process.platform === "win32" ? ["cmd", ["/c", "start", "", page]] : ["xdg-open", [page]];
+  const child = spawn(command, args, { stdio: "ignore", detached: true });
+  // No browser launcher on this machine is not fatal: the file path was printed.
+  child.on("error", () => console.log(`  could not open a browser; open the file above yourself`));
+  child.unref();
+  return page;
+}
+
+function month(flags: Map<string, string>): void {
+  const days = Number(flags.get("days") ?? DEFAULT_DAYS);
+  if (!Number.isInteger(days) || days < 1 || days > 366) throw new Error("--days is a whole number from 1 to 366");
+  const root = flags.get("dir") ?? join(homedir(), ".claude", "projects");
+  const found = collectMonth(root, days, Date.now());
+  const { link, kept } = gardenLink(found.pieces, DEFAULT_SEASON);
+  printMonth(found, days);
+
+  const url = `${SITE_URL}#g=${link}`;
+  console.log(`\n  garden: the ${kept} largest turns${kept < found.pieces.length ? ` of ${found.pieces.length}` : ""}`);
+  if (flags.has("no-open")) console.log(`  ${url}`);
+  else console.log(`  opening ${openInBrowser(url)}`);
+  console.log("\n  Nothing was uploaded. The links hold the shape of your runs: no prompt, no code, no file name.\n");
+}
+
 function main(): void {
   const [command, ...rest] = process.argv.slice(2);
+  // No command, or only flags: the month garden.
+  if (command === undefined || command.startsWith("--")) return month(parseArgs(process.argv.slice(2)).flags);
   const { positional, flags } = parseArgs(rest);
   switch (command) {
     case "list":
@@ -189,9 +254,12 @@ function main(): void {
       return verify(need(positional[0], "<manifest.json>"), need(positional[1], "<signals.json>"));
     case "gallery":
       return gallery(positional.length > 0 ? positional : ["fixtures"], flags);
+    case "help":
+      console.log(USAGE);
+      return;
     default:
       console.log(USAGE);
-      process.exit(command === undefined ? 0 : 2);
+      process.exit(2);
   }
 }
 

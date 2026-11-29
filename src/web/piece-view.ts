@@ -7,6 +7,7 @@ import { drawCard, traitRows } from "./card";
 import { WAITLIST_URL } from "./config";
 import { canvasBlob, count, download, el, report, setStatus } from "./dom";
 import { grow } from "./paint";
+import { showPoster } from "./poster-view";
 import { type Rendered, type Shown, permalink, renderShown } from "./state";
 
 const PNG_SCALE = 16;
@@ -18,6 +19,7 @@ const GIF_HOLD_DELAY = 300;
 const KICKER: Record<Shown["origin"], string> = {
   yours: "Your piece",
   link: "A piece someone grew",
+  garden: "From this garden",
   example: "An example",
 };
 
@@ -59,7 +61,7 @@ export function showPiece(shown: Shown): void {
   el("grammarGrowth").setAttribute("aria-pressed", String(shown.grammar === "growth"));
   el("grammarQuilt").setAttribute("aria-pressed", String(shown.grammar === "quilt"));
   el("makeYours").hidden = shown.origin !== "link";
-  el("mint").hidden = WAITLIST_URL === "" || shown.origin !== "yours";
+  el("mint").hidden = WAITLIST_URL === "" || (shown.origin !== "yours" && shown.origin !== "garden");
   setStatus("pieceStatus", "");
 
   // A run too large for a link still draws; it just cannot be shared as one.
@@ -117,6 +119,10 @@ export function wirePieceView(): void {
   el("downloadCard").addEventListener("click", async () => {
     download("spanart-card.png", await canvasBlob(await drawCard(shownPiece())));
     count("card");
+  });
+  el("posterPiece").addEventListener("click", () => {
+    const { shown } = shownPiece();
+    showPoster({ season: shown.season, pieces: [shown.signals] }, "session");
   });
   el("downloadSignals").addEventListener("click", () => {
     download("signals.json", new Blob([canonicalSignals(shownPiece().shown.signals)], { type: "application/json" }));

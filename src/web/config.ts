@@ -9,4 +9,10 @@ export const WAITLIST_URL = "";
  */
 export const COUNTER_URL = "";
 
+/**
+ * Base URL of the order server (worker/). Empty hides "Order the print": the poster can
+ * still be previewed and downloaded.
+ */
+export const ORDER_URL = "";
+
 export const SITE_NAME = "spanart";

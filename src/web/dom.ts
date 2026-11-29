@@ -7,7 +7,7 @@ export function el<T extends HTMLElement>(id: string): T {
   return node as T;
 }
 
-export type CountedEvent = "file_read" | "sample" | "link_opened" | "png" | "gif" | "card" | "garden" | "link_copied" | "post_x" | "mint_click";
+export type CountedEvent = "file_read" | "sample" | "link_opened" | "png" | "gif" | "card" | "poster" | "order_click" | "link_copied" | "post_x" | "mint_click";
 
 /** Sends the event name and nothing else. Off unless the deployer set an endpoint. */
 export function count(event: CountedEvent): void {

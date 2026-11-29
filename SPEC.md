@@ -161,10 +161,27 @@ fragment never reaches a server; the page decodes it, validates it like any othe
 and redraws the piece. Measured on the same 1,701 turns: median 67 characters, longest 1,099.
 Limit 4,096.
 
+A garden link (`#g=`) carries up to 144 pieces of one season in a single stream, in the
+order they should be shown. Limit 60,000 characters; a garden of the 144 largest turns of a
+real month measured 48,000. Both kinds of link are inflated into a fixed buffer, so a link
+crafted to expand enormously is rejected rather than expanded.
+
 Traits (species from the dominant tool class, size, scars, regrowth, canopy, branches) and
 the title are a pure function of the signals. They are in no digest: anyone can recompute them.
 
-## 10. Bounds
+## 10. Poster
+
+A poster is a pure function of a garden: one piece gives the plant alone with its title and
+traits, several give a grid (up to 64, the largest kept) with the garden's totals. It is
+composed as palette indices, 576 × 768, with text in a 5 × 7 bitmap face, and printed at six
+times that: 3456 × 4608, which is 30 × 40 cm at about 293 dpi. It has a digest over its size
+and pixels, so a preview and a printed file can be compared exactly.
+
+Nothing on a poster is free text: titles and figures are computed from the signals, the rest
+are fixed words. A server can therefore redraw a poster from signals alone, and nothing
+arbitrary can be printed under the spanart name.
+
+## 11. Bounds
 
 Exceeding a bound is an error with a code. Nothing is truncated: a truncated run would
 still hash and render, and nobody could tell.
@@ -179,7 +196,7 @@ still hash and render, and nobody could tell.
 
 A trace with a missing root or parent is `INCOMPLETE_TRACE`: the run is still exporting.
 
-## 11. Open points
+## 12. Open points
 
 - **Issuer signature** over `signalsDigest` (EIP-712), so provenance is checkable.
 - **OTLP bounds are calibrated on little data**: three real runs (62, 255 and 350 spans).

@@ -168,3 +168,58 @@ describe("traits", () => {
     expect(third).toMatchObject({ species: "Coral", branches: 1 });
   });
 });
+
+describe("garden link", () => {
+  const pieces = () => parseSession(sessionFixture()).map((turn) => extractSignals(turn.spans));
+
+  test("round trip keeps every piece, in order", async () => {
+    const { decodeGarden, encodeGarden } = await import("../src/codec");
+    const garden = { season: 2, pieces: pieces() };
+    const link = encodeGarden(garden);
+    expect(link).toMatch(/^[A-Za-z0-9_-]+$/);
+    expect(decodeGarden(link)).toEqual(garden);
+  });
+
+  test("size bounds, damage and expansion are refused", async () => {
+    const { decodeGarden, encodeGarden, MAX_GARDEN_PIECES, MAX_GARDEN_CHARS } = await import("../src/codec");
+    const one = pieces()[1]!;
+    expectCode(() => encodeGarden({ season: 0, pieces: [] }), "GARDEN_SIZE");
+    expectCode(() => encodeGarden({ season: 0, pieces: Array.from({ length: MAX_GARDEN_PIECES + 1 }, () => one) }), "GARDEN_SIZE");
+    expect(decodeGarden(encodeGarden({ season: 0, pieces: Array.from({ length: MAX_GARDEN_PIECES }, () => one) })).pieces.length).toBe(MAX_GARDEN_PIECES);
+
+    const link = encodeGarden({ season: 0, pieces: pieces() });
+    expectCode(() => decodeGarden(link.slice(0, link.length - 8)), "PERMALINK_DECODE");
+    expectCode(() => decodeGarden(`1${"A".repeat(MAX_GARDEN_CHARS)}`), "PERMALINK_TOO_LONG");
+
+    // A tiny link that inflates to megabytes of zeros: rejected, not expanded.
+    const { deflateSync } = await import("fflate");
+    const bomb = Buffer.from(deflateSync(new Uint8Array(20_000_000))).toString("base64url");
+    expect(bomb.length).toBeLessThan(MAX_GARDEN_CHARS);
+    expectCode(() => decodeGarden(`1${bomb}`), "PERMALINK_DECODE");
+    expectCode(() => decodePiece(`1${bomb.slice(0, 4000)}`), "PERMALINK_DECODE");
+  });
+});
+
+describe("command line", () => {
+  test("dist/cli.js is the current bundle of the sources", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { CLI_PATH, bundleCli } = await import("../scripts/build-cli");
+    // If this fails, the CLI sources changed: run `bun run build:cli`.
+    expect(readFileSync(CLI_PATH, "utf8")).toBe(await bundleCli());
+  });
+
+  test("the largest turns are kept, in the order they happened", async () => {
+    const { largestInOrder, gardenLink } = await import("../src/month");
+    const { decodeGarden } = await import("../src/codec");
+    const pieces = parseSession(sessionFixture()).map((turn, order) => {
+      const signals = extractSignals(turn.spans);
+      return { signals, traits: describeTraits(signals), order };
+    });
+    // Turn 2 is the smallest of the three.
+    expect(largestInOrder(pieces, 2).map((piece) => piece.order)).toEqual([0, 2]);
+    const { link, kept } = gardenLink(pieces, 0);
+    expect(kept).toBe(3);
+    expect(decodeGarden(link).pieces).toEqual(pieces.map((piece) => piece.signals));
+    expectCode(() => gardenLink([], 0), "NO_SESSIONS");
+  });
+});

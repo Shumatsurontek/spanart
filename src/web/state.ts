@@ -12,8 +12,8 @@ export interface Shown {
   adapter: string;
   /** Where it came from, for the reader: "turn-3", "Opened from a link". */
   label: string;
-  /** The visitor's own run, a piece opened from someone's link, or one of the page's examples. */
-  origin: "yours" | "link" | "example";
+  /** The visitor's own run, a piece from a link, a piece of a garden link, or one of the page's examples. */
+  origin: "yours" | "link" | "garden" | "example";
 }
 
 export interface Rendered {

@@ -17,7 +17,10 @@ export type ErrorCode =
   | "TOO_MANY_SESSION_LINES"
   | "TOO_MANY_TURNS"
   | "PERMALINK_DECODE"
-  | "PERMALINK_TOO_LONG";
+  | "PERMALINK_TOO_LONG"
+  | "GARDEN_SIZE"
+  | "TOO_MANY_SESSION_FILES"
+  | "NO_SESSIONS";
 
 /** An operating error with a stable code, so callers branch on the code and not on the text. */
 export class SpanartError extends Error {

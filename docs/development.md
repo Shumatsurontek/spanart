@@ -37,7 +37,18 @@ HTML as permalinks at build time. Pushing to `main` deploys to GitHub Pages once
 typecheck and the tests pass. `src/web/config.ts` holds the two deploy-time settings, both empty here:
 the waitlist URL behind the Mint button, and an event counter that receives event names only.
 
-## A Claude Code session from the terminal
+## From the terminal
+
+```bash
+npx github:Shumatsurontek/spanart                    # your last 30 days as a garden, opened in the page
+bun run cli --days 7 --no-open                       # the same from the sources, printing the links
+```
+
+The package ships one bundled file, `dist/cli.js`, that plain Node runs with nothing to
+install. It is committed, because installing from GitHub runs no build: after changing the
+CLI sources, run `bun run build:cli` (a test fails otherwise).
+
+Single sessions:
 
 ```bash
 bun run cli list ~/.claude/projects/<project>/<session>.jsonl
@@ -91,6 +102,9 @@ bun run cli gallery fixtures data
 | `src/input.ts` | detects the format, feeds either adapter line by line |
 | `src/codec.ts` | signals to a permalink fragment and back |
 | `src/traits.ts` | title and traits, from the signals alone |
+| `src/month.ts` | scans `~/.claude/projects` for the last weeks of sessions (Node only) |
+| `src/poster.ts`, `src/render/pixel-font.ts` | the printable poster, composed as pixels without a canvas |
+| `dist/cli.js`, `scripts/build-cli.ts` | the bundled command, and what builds it |
 | `src/web/`, `web/` | the static page: entry point, piece view, gallery, garden, share card, animation |
 | `src/render/gif.ts` | animated GIF encoder (presentation, outside the seasons) |
 | `fixtures/showcase.ts` | the made-up runs shown on the landing page |

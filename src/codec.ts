@@ -12,6 +12,9 @@
 //   b2  dur      b3  start      b4  end      b5  tok + 1, 0 = none
 //   then, for a retry, the distance back to the failed sibling as a varint
 // The bytes are deflated and base64url-encoded, behind the one-character format.
+//
+// A garden link (#g=) carries many pieces of one season in a single stream:
+// format "1": [season][piece count, varint] then each piece's signals as above.
 
 import { deflateSync, inflateSync } from "fflate";
 import { KINDS } from "./adapters/genai";
@@ -30,7 +33,15 @@ const BYTES_PER_NODE = 6;
 const VARINT_MAX_BYTES = 2; // enough for any value below MAX_NODES (2^14)
 /** Longest fragment accepted. Also bounds what inflate can be asked to expand. */
 export const MAX_PERMALINK_CHARS = 4096;
-const MAX_DECODED_BYTES = HEADER_BYTES + 1 + VARINT_MAX_BYTES + MAX_NODES * (BYTES_PER_NODE + VARINT_MAX_BYTES);
+const MAX_SIGNALS_BYTES = 1 + VARINT_MAX_BYTES + MAX_NODES * (BYTES_PER_NODE + VARINT_MAX_BYTES);
+const MAX_DECODED_BYTES = HEADER_BYTES + MAX_SIGNALS_BYTES;
+
+const GARDEN_FORMAT = "1";
+/** Pieces in one garden. Matches what a poster or a gallery can reasonably show. */
+export const MAX_GARDEN_PIECES = 144;
+/** Longest garden fragment accepted. Browsers take far more; command lines do not. */
+export const MAX_GARDEN_CHARS = 60_000;
+const MAX_GARDEN_DECODED_BYTES = 1 + VARINT_MAX_BYTES + MAX_GARDEN_PIECES * MAX_SIGNALS_BYTES;
 
 export interface PieceRef {
   signals: RunSignals;
@@ -76,9 +87,7 @@ function packSignals(out: number[], signals: RunSignals): void {
 }
 
 export function encodePiece(piece: PieceRef): string {
-  if (!Number.isInteger(piece.season) || piece.season < 0 || piece.season > MAX_SEASON) {
-    throw new SpanartError("UNKNOWN_SEASON", `season ${piece.season} does not fit a permalink`);
-  }
+  checkSeason(piece.season);
   const out: number[] = [piece.season, GRAMMARS.indexOf(piece.grammar)];
   packSignals(out, piece.signals);
   const encoded = `${FORMAT}${toBase64Url(deflateSync(Uint8Array.from(out), { level: 9 }))}`;
@@ -141,9 +150,27 @@ function unpackSignals(reader: ByteReader): RunSignals {
       retryOf: (b1 & 0x10) !== 0 ? index - reader.varint() : null,
     });
   }
-  if (!reader.done) throw new SpanartError("PERMALINK_DECODE", "trailing bytes after the last node");
   // Everything decoded is untrusted: the same validation as any other signals applies.
   return validateSignals({ v: SIGNALS_VERSION, nodes });
+}
+
+/**
+ * Inflate into a buffer one byte larger than the largest valid payload: a link crafted to
+ * expand enormously fills the buffer and is rejected, instead of exhausting memory.
+ */
+function inflateBounded(encoded: string, maxBytes: number): Uint8Array {
+  let bytes: Uint8Array;
+  try {
+    bytes = inflateSync(fromBase64Url(encoded), { out: new Uint8Array(maxBytes + 1) });
+  } catch {
+    throw new SpanartError("PERMALINK_DECODE", "the link is damaged");
+  }
+  if (bytes.length > maxBytes) throw new SpanartError("PERMALINK_DECODE", "the link expands past any valid piece");
+  return bytes;
+}
+
+function finish(reader: ByteReader): void {
+  if (!reader.done) throw new SpanartError("PERMALINK_DECODE", "trailing bytes after the last node");
 }
 
 /** Decodes the link only. Whether this build knows the season is the renderer's call. */
@@ -154,18 +181,58 @@ export function decodePiece(encoded: string): PieceRef {
   const format = encoded.slice(0, 1);
   if (format !== FORMAT && format !== LEGACY_FORMAT) throw new SpanartError("PERMALINK_DECODE", "unknown permalink format");
 
-  let bytes: Uint8Array;
-  try {
-    bytes = inflateSync(fromBase64Url(encoded.slice(1)));
-  } catch {
-    throw new SpanartError("PERMALINK_DECODE", "the link is damaged");
+  const reader = new ByteReader(inflateBounded(encoded.slice(1), MAX_DECODED_BYTES));
+  if (format === LEGACY_FORMAT) {
+    const signals = unpackSignals(reader);
+    finish(reader);
+    return { signals, season: LEGACY_SEASON, grammar: GRAMMARS[0] };
   }
-  if (bytes.length > MAX_DECODED_BYTES) throw new SpanartError("PERMALINK_DECODE", "the link expands past any valid piece");
-
-  const reader = new ByteReader(bytes);
-  if (format === LEGACY_FORMAT) return { signals: unpackSignals(reader), season: LEGACY_SEASON, grammar: GRAMMARS[0] };
   const season = reader.byte();
   const grammar = GRAMMARS[reader.byte()];
   if (grammar === undefined) throw new SpanartError("PERMALINK_DECODE", "unknown grammar");
-  return { signals: unpackSignals(reader), season, grammar };
+  const signals = unpackSignals(reader);
+  finish(reader);
+  return { signals, season, grammar };
+}
+
+export interface GardenRef {
+  season: number;
+  /** In the order they should be shown. 1 to MAX_GARDEN_PIECES. */
+  pieces: RunSignals[];
+}
+
+function checkSeason(season: number): void {
+  if (!Number.isInteger(season) || season < 0 || season > MAX_SEASON) {
+    throw new SpanartError("UNKNOWN_SEASON", `season ${season} does not fit a link`);
+  }
+}
+
+export function encodeGarden(garden: GardenRef): string {
+  checkSeason(garden.season);
+  if (garden.pieces.length < 1 || garden.pieces.length > MAX_GARDEN_PIECES) {
+    throw new SpanartError("GARDEN_SIZE", `a garden holds 1 to ${MAX_GARDEN_PIECES} pieces, not ${garden.pieces.length}`);
+  }
+  const out: number[] = [garden.season];
+  pushVarint(out, garden.pieces.length);
+  for (const signals of garden.pieces) packSignals(out, signals);
+  const encoded = `${GARDEN_FORMAT}${toBase64Url(deflateSync(Uint8Array.from(out), { level: 9 }))}`;
+  if (encoded.length > MAX_GARDEN_CHARS) {
+    throw new SpanartError("PERMALINK_TOO_LONG", `${encoded.length} characters, limit ${MAX_GARDEN_CHARS}`);
+  }
+  return encoded;
+}
+
+export function decodeGarden(encoded: string): GardenRef {
+  if (encoded.length > MAX_GARDEN_CHARS) {
+    throw new SpanartError("PERMALINK_TOO_LONG", `${encoded.length} characters, limit ${MAX_GARDEN_CHARS}`);
+  }
+  if (!encoded.startsWith(GARDEN_FORMAT)) throw new SpanartError("PERMALINK_DECODE", "unknown garden format");
+  const reader = new ByteReader(inflateBounded(encoded.slice(1), MAX_GARDEN_DECODED_BYTES));
+  const season = reader.byte();
+  const count = reader.varint();
+  if (count < 1 || count > MAX_GARDEN_PIECES) throw new SpanartError("PERMALINK_DECODE", "impossible piece count");
+  const pieces: RunSignals[] = [];
+  for (let i = 0; i < count; i++) pieces.push(unpackSignals(reader));
+  finish(reader);
+  return { season, pieces };
 }

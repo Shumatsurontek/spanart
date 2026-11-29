@@ -85,8 +85,10 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
 .segmented button[aria-pressed="true"] { background: var(--haze); color: var(--white); }
 
 .hero { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr); gap: 48px; align-items: center; padding-top: 40px; }
+.terminal { margin: 4px 0 14px; }
+.terminal code { font-size: 14px; padding: 4px 8px; }
 #status { min-height: 24px; font-family: var(--mono); font-size: 14px; }
-#status.error, #verifyStatus.error, #pieceStatus.error { color: #ff8a95; }
+#status.error, #verifyStatus.error, #pieceStatus.error, #posterStatus.error { color: #ff8a95; }
 details { margin-top: 12px; }
 summary { cursor: pointer; color: var(--mist); }
 summary:hover { color: var(--white); }
@@ -98,6 +100,8 @@ summary:hover { color: var(--white); }
   background: var(--deep);
   box-shadow: 0 0 0 var(--pixel) var(--haze), 0 0 0 calc(var(--pixel) * 2) var(--night), 0 0 0 calc(var(--pixel) * 3) var(--sky);
 }
+.specimen.poster { max-width: 420px; }
+.specimen.poster img { display: block; width: 100%; height: auto; image-rendering: pixelated; }
 .specimen figcaption { font: 600 15px var(--mono); padding: 10px 2px 0; color: var(--mist); }
 
 .piece { display: grid; grid-template-columns: minmax(0, 520px) minmax(0, 1fr); gap: 44px; align-items: start; }

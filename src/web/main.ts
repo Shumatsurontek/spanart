@@ -1,14 +1,15 @@
 // The page. Everything happens here, in the browser: the file is streamed, reduced to
 // signals and drawn without a single request carrying any of it.
 
-import { decodePiece } from "../codec";
+import { decodeGarden, decodePiece } from "../codec";
 import { SpanartError } from "../errors";
 import { RunReader, type RunSet } from "../input";
 import { verifyPiece } from "../manifest";
 import { seasonOf } from "../render";
 import { count, el, report, setStatus } from "./dom";
-import { hideGallery, showRuns, wireGallery } from "./gallery";
+import { hideGallery, showGarden, showRuns, wireGallery } from "./gallery";
 import { showPiece, wirePieceView } from "./piece-view";
+import { wirePosterView } from "./poster-view";
 import { showShowcase } from "./showcase";
 
 /** Largest file read. The biggest real session log measured was about 100 MB. */
@@ -55,6 +56,17 @@ async function openFile(file: File): Promise<void> {
 }
 
 function openLink(): void {
+  const gardenMatch = /^#g=(.+)$/.exec(location.hash);
+  if (gardenMatch !== null) {
+    try {
+      showGarden(decodeGarden(gardenMatch[1]!));
+      el("pieceSection").scrollIntoView({ block: "start" });
+      count("link_opened");
+    } catch (error) {
+      report("status", error);
+    }
+    return;
+  }
   const match = /^#s=(.+)$/.exec(location.hash);
   if (match === null) return;
   try {
@@ -143,6 +155,7 @@ function wireFileInputs(): void {
 
 showShowcase();
 wirePieceView();
+wirePosterView();
 wireGallery();
 wireFileInputs();
 window.addEventListener("hashchange", openLink);
