@@ -1,0 +1,26 @@
+{
+  "name": "spanart",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "cli": "bun run src/cli.ts",
+    "fixtures": "bun run fixtures/generate.ts",
+    "gallery": "bun run src/cli.ts gallery fixtures --out gallery",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit",
+    "digest": "bun run scripts/renderer-digest.ts",
+    "build:web": "bun run scripts/build-web.ts",
+    "serve": "python3 -m http.server 4173 --bind 127.0.0.1 --directory site"
+  },
+  "dependencies": {
+    "@noble/hashes": "^2.4.0",
+    "canonicalize": "2",
+    "fflate": "^0.8.3",
+    "zod": "3"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "typescript": "^7.0.2"
+  }
+}

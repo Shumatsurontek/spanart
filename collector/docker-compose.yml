@@ -1,0 +1,10 @@
+services:
+  collector:
+    # Pinned: OTTL functions and processor defaults change between releases, and this
+    # config is the privacy boundary. Re-run the canary test when bumping it.
+    image: otel/opentelemetry-collector-contrib:0.166.0
+    ports:
+      - "127.0.0.1:4318:4318" # loopback only: this endpoint accepts unauthenticated traces
+    volumes:
+      - ./config.yaml:/etc/otelcol-contrib/config.yaml:ro
+      - ../data:/out

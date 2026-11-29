@@ -1,0 +1,6 @@
+node_modules/
+# Real captures derive from private agent runs: never committed, never minted.
+data/
+gallery/
+out/
+site/

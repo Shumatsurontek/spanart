@@ -1,0 +1,25 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`rendering is deterministic growth / nominal 1`] = `"0xb96a9efa2555d76f6168f6fa47cacea1db73a6a3f3addff8519e1605df3aad5d"`;
+
+exports[`rendering is deterministic growth / recovered-error 1`] = `"0x9663f56f475952715d01fb7be14edd1ab1dbcd207228f336fe386f2a05ff79cc"`;
+
+exports[`rendering is deterministic growth / deep 1`] = `"0xff807b25307138a8dcb6334a1753630d279958b1d7600c3637ffbc70a8e7aac0"`;
+
+exports[`rendering is deterministic growth / wide 1`] = `"0xf2459d9cbcba608ba01f25f021161184dae080bee0a0e281c43aef8e823c01b1"`;
+
+exports[`rendering is deterministic quilt / nominal 1`] = `"0xff9c0407163cb2e1a65b483bb2efa979537f9f6e220e301e3fbd639615a526b2"`;
+
+exports[`rendering is deterministic quilt / recovered-error 1`] = `"0x839d63d22bb5748c7a7649293e158a8c98eb9f34df084513f879a922b252d1a8"`;
+
+exports[`rendering is deterministic quilt / deep 1`] = `"0xf6943386846000a5167ab362840a84fe26eac163133f2fa4bd8bfba28246a422"`;
+
+exports[`rendering is deterministic quilt / wide 1`] = `"0xd698c592f25e886e9fad21399a497370ace9dc07a8b3f29206645a3bba366416"`;
+
+exports[`rendering is deterministic the prng is a fixed integer sequence 1`] = `
+[
+  2434566616,
+  1645476183,
+  3490081320,
+]
+`;

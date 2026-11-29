@@ -1,0 +1,172 @@
+# spanart protocol, v0
+
+One agent run becomes one deterministic pixel-art piece. The piece commits to the signals
+it was drawn from and to the renderer that drew it, so anyone holding the signals can
+redraw it and check.
+
+```
+agent ──OTLP──▶ Collector (allowlist) ──┐
+                                        ├▶ spans ──▶ signals ──▶ digest ──▶ render ──▶ pixels
+session log ──▶ session adapter ────────┘               │                                │
+                                                        └────────── manifest ◀───────────┘
+```
+
+Two ways in, one pipeline: both adapters emit the same span shape, and everything after
+it (reduction, retries, bounds, rendering) is shared.
+
+## 1. What a piece proves
+
+- **Proven:** these pixels are what this renderer draws from these signals.
+- **Not proven:** that the signals came from a real run. That needs a signature by the
+  party that ran the agent. v0 has none, so a v0 piece is only as honest as its issuer.
+
+## 2. Input and adapters
+
+### OTLP (`genai/1`)
+
+Input is OTLP trace JSON, one `TracesData` per line, as the Collector's file exporter writes it.
+One trace is one piece.
+
+The adapter maps spans to the protocol's own enums. OTel GenAI attribute names
+are still in "Development" status, so they stop at the adapter and never appear in signals.
+
+| Read | Used for |
+| --- | --- |
+| `gen_ai.operation.name`, `langsmith.span.kind` | `kind` |
+| `gen_ai.tool.name` | `toolClass`, by keyword table (first match wins) |
+| `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens` | `tok`, model spans only |
+| status code, presence of an `exception` event | `status` |
+| span name, hashed | retry detection only |
+
+A span failed if its status is `ERROR` **or** it carries an `exception` event. The second
+case is required: the LangSmith SDK sets `OK` when a run starts, OTel then ignores the
+later `ERROR`, and the failure survives only as the event.
+
+Nothing else is read. Prompts, completions, tool arguments, ids and metadata are dropped
+by the Collector and, independently, by the parser.
+
+### Claude Code session log (`claude-code/0`)
+
+Input is a session file from `~/.claude/projects/`. **One turn is one piece** (a prompt up
+to the last event before the next prompt): whole sessions run to thousands of tool calls.
+
+- An assistant message is one model call. It is logged as several lines sharing
+  `message.id`, with the same usage on each, so tokens are read once.
+- A `tool_use` and the `tool_result` naming it are one tool call; `is_error` is its failure.
+  The harness marks a failed command, so it shows as a failure here; over OTLP it usually does not (§4).
+- A turn with no model call (a slash command) is not a run.
+- Sub-agent transcripts are separate files, so a sub-agent is a single `delegate` tool call.
+
+Only types, timestamps, ids, usage, tool names and `is_error` are read. Never text.
+
+Measured on 1,701 turns from 153 real session files: 1,697 extract; 4 exceed 512 nodes.
+
+## 3. Reduction
+
+Agent frameworks wrap each model and tool call in many structural spans. Measured on a
+LangGraph agent: 350 raw spans and 26 levels for a run of 10 model calls and 6 tool calls.
+Reduction keeps the skeleton that connects the work.
+
+Work kinds are `agent`, `model`, `tool`, `retrieval`. For every other span, bottom-up:
+
+1. **Prune** it if it has no remaining child and did not fail.
+2. **Fold** it into its child if it has exactly one remaining child and either did not
+   fail, or the child failed too.
+
+Children are then ordered by `(start, end, span id)`. The result must contain at least one
+work span, otherwise the trace is not a run (`EMPTY_RUN`).
+
+## 4. Retry
+
+OTel has no retry signal. v0 defines one: a node is a retry when its nearest earlier
+sibling with the same kind and name failed. `retryOf` holds that sibling's index.
+
+Two successful calls to the same tool are not a retry. A tool that returns its error as
+ordinary output is not a failure: seeing it would require reading content.
+
+## 5. Signals
+
+```
+RunSignals { v: 0, nodes: Node[] }            // pre-order, 1..512 nodes
+Node {
+  depth:     0..12                            // root is 0; each node is at most 1 deeper than the previous
+  kind:      agent | model | tool | retrieval | chain | other
+  toolClass: delegate | data | search | comms | memory | file | code | other   // tools only, else null
+  start:     0..63                            // 64ths of the raw root span
+  end:       start..63
+  dur:       0..23                            // floor(log2(duration in ms)); 23 is about 2.3 hours
+  tok:       0..23 | null                     // floor(log2(input + output tokens))
+  status:    ok | error
+  retryOf:   index of an earlier failed sibling | null
+}
+```
+
+The schema is closed: an unknown field is an error. Integers and enums only.
+
+## 6. Digests
+
+- `signalsDigest` = sha256 of the RFC 8785 (JCS) serialization of `RunSignals`.
+- `pixelsDigest` = sha256 of the 64×64 buffer of palette indices, row-major.
+  The PNG is a presentation; its bytes depend on the zlib build and are not hashed.
+- `rendererDigest` = sha256 of the renderer's source files and the limits.
+
+## 7. Rendering
+
+`render(signals, grammar)` is a pure function to a 64×64 buffer over a 16-colour palette.
+Integer arithmetic only. Randomness comes from sfc32 seeded with `signalsDigest`.
+
+| Grammar | Reading |
+| --- | --- |
+| `growth` | The run is a plant. Steps lie along a stem, a nested agent is a branch, a model call is foliage (more tokens, more leaves), a tool call is a twig with a blossom coloured by class (longer call, longer twig), a failure is a dead twig with a red tip, a scar on the stem and a red petal on the grass below, a retry carries an echo of itself. Past 20 steps the stem forks into boughs. The moon is fuller the longer the run lasted (crescent under ~16 s, full past ~17 min) and there are more stars the more tokens it used. Only positions are seeded: stars, moon, the bend of the stem, the soil. |
+| `quilt` | The run is a tablet, one glyph tile per node, read as a snake. Glyph is kind, colour is class, ground is depth, red frame is failure, dashed frame is retry. |
+
+Palette index 14 (red) is reserved for failures in both grammars.
+
+## 8. Manifest and verification
+
+```json
+{
+  "protocol": "spanart/0", "adapter": "claude-code/0", "grammar": "growth",
+  "palette": "dusk-16/0", "grid": 64,
+  "signalsDigest": "0x…", "rendererDigest": "0x…", "pixelsDigest": "0x…"
+}
+```
+
+`verify(manifest, signals)` validates the signals, recomputes the three digests and
+reports every mismatch.
+
+## 9. Permalink and traits
+
+A permalink is the signals themselves, in the URL fragment: six bytes per node (plus a
+varint for a retry), deflated, base64url, behind a one-character format version. The
+fragment never reaches a server; the page decodes it, validates it like any other signals
+and redraws the piece. Measured on the same 1,701 turns: median 67 characters, longest 1,099.
+Limit 4,096.
+
+Traits (species from the dominant tool class, size, scars, regrowth, canopy, branches) and
+the title are a pure function of the signals. They are in no digest: anyone can recompute them.
+
+## 10. Bounds
+
+Exceeding a bound is an error with a code. Nothing is truncated: a truncated run would
+still hash and render, and nobody could tell.
+
+| Bound | Value | Error |
+| --- | --- | --- |
+| raw spans per trace | 5000 | `TOO_MANY_SPANS` |
+| raw nesting | 256 | `TOO_DEEP_RAW` |
+| nodes after reduction | 512 | `TOO_MANY_NODES` |
+| depth after reduction | 12 | `TOO_DEEP` |
+| spans per input file | 100000 | `TOO_MANY_FILE_SPANS` |
+
+A trace with a missing root or parent is `INCOMPLETE_TRACE`: the run is still exporting.
+
+## 11. Open points
+
+- **Issuer signature** over `signalsDigest` (EIP-712), so provenance is checkable.
+- **OTLP bounds are calibrated on little data**: three real runs (62, 255 and 350 spans).
+  Session bounds are measured (§2); deep sub-agent trees are not, since session logs flatten them.
+- **Tool names sit in clear in the filtered file** on the operator's disk, because the
+  class mapping runs in the adapter. Moving that mapping into the Collector would remove them.
+- **"Retry" is loose for coding sessions**: a failed `Bash` followed by any other `Bash`
+  counts, whether or not it is the same command. Telling them apart would mean reading inputs.

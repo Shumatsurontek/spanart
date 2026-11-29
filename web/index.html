@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>spanart · your agent run, grown into a plant</title>
+    <meta name="description" content="Drop an AI agent session and get a deterministic pixel-art plant drawn from its structure. Runs in your browser." />
+    <style>
+      :root {
+        --night: #0b0c1e;
+        --deep: #151a3a;
+        --sky: #232b5c;
+        --haze: #8f93c9;
+        --white: #f6f4ff;
+        --amber: #ffb347;
+        --red: #e23d4d;
+        --leaf: #58a55c;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: var(--night);
+        color: var(--white);
+        font: 15px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      }
+      main { max-width: 1040px; margin: 0 auto; padding: 32px 20px 80px; }
+      h1 { font-size: 28px; margin: 0; letter-spacing: -0.5px; }
+      h2 { font-size: 16px; margin: 40px 0 12px; }
+      p { margin: 6px 0; }
+      .muted { color: var(--haze); }
+      a { color: var(--amber); }
+      code { background: var(--deep); padding: 1px 5px; border-radius: 3px; }
+      canvas { image-rendering: pixelated; display: block; }
+      button, .button {
+        font: inherit;
+        color: var(--white);
+        background: var(--sky);
+        border: 1px solid var(--haze);
+        border-radius: 4px;
+        padding: 7px 12px;
+        cursor: pointer;
+        text-decoration: none;
+        display: inline-block;
+      }
+      button:hover, .button:hover { border-color: var(--white); }
+      button.primary, .button.primary { background: var(--amber); border-color: var(--amber); color: var(--night); font-weight: 600; }
+      button[aria-pressed="true"] { border-color: var(--amber); color: var(--amber); }
+      [hidden] { display: none !important; }
+
+      #drop {
+        margin-top: 24px;
+        border: 2px dashed var(--haze);
+        border-radius: 8px;
+        padding: 28px 20px;
+        text-align: center;
+        background: var(--deep);
+      }
+      #drop.over { border-color: var(--amber); }
+      #drop .actions { margin: 14px 0 6px; display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+      #status { min-height: 22px; margin-top: 12px; }
+      #status.error { color: var(--red); }
+
+      #piece { display: grid; grid-template-columns: minmax(0, 512px) minmax(0, 1fr); gap: 28px; align-items: start; }
+      #art { width: 100%; height: auto; aspect-ratio: 1; border-radius: 6px; }
+      #title { font-size: 22px; margin: 0 0 4px; }
+      dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 14px; margin: 12px 0; }
+      dt { color: var(--haze); }
+      dd { margin: 0; }
+      .row { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
+      #legend { color: var(--haze); font-size: 13px; padding-left: 18px; margin: 12px 0; }
+      details { margin-top: 12px; }
+      pre { background: var(--deep); padding: 10px; border-radius: 4px; overflow-x: auto; font-size: 12px; margin: 8px 0; }
+
+      #gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 12px; }
+      #gallery button { padding: 6px; text-align: left; background: var(--deep); font-size: 12px; }
+      #gallery button:disabled { opacity: 0.45; cursor: not-allowed; }
+      #gallery canvas { width: 100%; height: auto; aspect-ratio: 1; border-radius: 3px; margin-bottom: 4px; }
+
+      @media (max-width: 760px) { #piece { grid-template-columns: 1fr; } }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>spanart</h1>
+      <p class="muted">Your agent run, grown into a plant. Same run, same plant, every time.</p>
+
+      <section id="drop">
+        <p><strong>Drop a Claude Code session</strong> (<code>.jsonl</code>) or an OpenTelemetry trace file.</p>
+        <div class="actions">
+          <button id="pick" class="primary">Choose a file</button>
+          <button id="sample">Try a sample</button>
+        </div>
+        <input id="file" type="file" accept=".jsonl,.json" hidden />
+        <p class="muted">Sessions live in <code>~/.claude/projects/</code>. In the macOS file dialog, press ⌘⇧G and paste that path.</p>
+        <p class="muted">The file is read in your browser. It is never uploaded: only its structure is used, never its text.</p>
+        <p id="status" role="status"></p>
+      </section>
+
+      <section id="pieceSection" hidden>
+        <h2 id="pieceHeading">Your piece</h2>
+        <div id="piece">
+          <canvas id="art" width="64" height="64"></canvas>
+          <div>
+            <p id="title"></p>
+            <p id="subtitle" class="muted"></p>
+            <dl id="traits"></dl>
+            <div class="row">
+              <button id="grammarGrowth" aria-pressed="true">Plant</button>
+              <button id="grammarQuilt" aria-pressed="false">Tablet</button>
+            </div>
+            <div class="row">
+              <button id="downloadPng">Download PNG</button>
+              <button id="downloadCard">Download share card</button>
+              <button id="copyLink">Copy link</button>
+              <a id="mint" class="button primary" target="_blank" rel="noopener" hidden>Mint this piece</a>
+            </div>
+            <a id="makeYours" class="button primary" href="./" hidden>Grow your own</a>
+            <ul id="legend">
+              <li>Leaves are model calls: more tokens, more leaves.</li>
+              <li>Blossoms are tool calls, coloured by kind of tool; a longer call grows a longer twig.</li>
+              <li>A dead twig with a red tip is a call that failed. A red petal falls on the grass below it.</li>
+              <li>A twig with a pale echo is a retry.</li>
+              <li>The moon is fuller the longer the run lasted. More tokens, more stars.</li>
+            </ul>
+            <details>
+              <summary>Proof</summary>
+              <p class="muted">These digests tie the image to its signals and to the renderer. They do not prove the signals came from a real run.</p>
+              <pre id="manifest"></pre>
+              <button id="downloadSignals">Download signals.json</button>
+              <button id="downloadManifest">Download manifest.json</button>
+            </details>
+          </div>
+        </div>
+      </section>
+
+      <section id="gallerySection" hidden>
+        <h2 id="galleryHeading">Turns</h2>
+        <p id="galleryNote" class="muted"></p>
+        <div id="gallery"></div>
+      </section>
+
+      <section>
+        <h2>Verify a piece</h2>
+        <p class="muted">Pick a <code>manifest.json</code> and its <code>signals.json</code>. The piece is redrawn here and compared.</p>
+        <div class="row">
+          <input id="verifyFiles" type="file" accept=".json" multiple />
+        </div>
+        <p id="verifyStatus" role="status"></p>
+      </section>
+    </main>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>

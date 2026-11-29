@@ -1,0 +1,90 @@
+# spanart
+
+Turn an agent run into a deterministic, verifiable pixel-art piece. Input is a Claude Code
+session log or OpenTelemetry traces. Protocol: [SPEC.md](SPEC.md). This repo is the off-chain
+half: capture, signals, render, verify, and the static page that does it all in the browser.
+
+## Loop
+
+```bash
+bun install
+bun run fixtures          # synthetic runs in fixtures/
+bun run gallery           # every run x every grammar -> gallery/index.html
+bun test
+```
+
+Iterating on a renderer: edit `src/render/<grammar>.ts`, run `bun run digest`, rerun
+`bun run gallery`, look. `bun test -u` re-records the golden pixel digests once a change is intended.
+
+## The page
+
+```bash
+bun run build:web         # site/: index.html, main.js, sample.jsonl
+bun run serve             # http://localhost:4173
+```
+
+Static, no backend. A dropped file is streamed and reduced in the browser; nothing is
+uploaded. "Copy link" puts the signals in the URL fragment, which redraws the piece for
+whoever opens it. `src/web/config.ts` holds the two deploy-time settings, both empty here:
+the waitlist URL behind the Mint button, and an event counter that receives event names only.
+
+## A Claude Code session from the terminal
+
+```bash
+bun run cli list ~/.claude/projects/<project>/<session>.jsonl
+bun run cli render <session>.jsonl --run turn-3 --out out
+bun run cli link <session>.jsonl --run turn-3        # prints #s=..., append to the page URL
+bun run scripts/measure-sessions.ts                  # how many local turns extract, and why not
+```
+
+## Capture real runs
+
+```bash
+docker compose -f collector/docker-compose.yml up -d      # OTLP/HTTP on 127.0.0.1:4318 -> data/traces.jsonl
+COLLECTOR_TEST=1 bun test test/collector.integration.test.ts   # the privacy boundary holds
+```
+
+Point any agent that speaks OTLP at `http://localhost:4318`. For an agent traced with the
+LangSmith SDK (0.14+), no code change is needed:
+
+```bash
+LANGSMITH_TRACING_MODE=otel \
+OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 \
+OTEL_EXPORTER_OTLP_HEADERS=x-source=local \
+OTEL_SERVICE_NAME=my-agent \
+  <command that starts the agent>
+```
+
+- `otel` sends traces to the Collector only; `hybrid` also keeps sending them to LangSmith.
+- Set `OTEL_EXPORTER_OTLP_HEADERS` explicitly. Without it the SDK sends the LangSmith API
+  key in an `x-api-key` header to whatever endpoint is configured.
+
+Then:
+
+```bash
+bun run cli list data/traces.jsonl
+bun run cli render data/traces.jsonl --run <id-prefix> --grammar growth --out out
+bun run cli verify out/manifest.json out/signals.json
+bun run cli gallery fixtures data
+```
+
+`data/` is gitignored. Captures derive from private runs: do not commit, publish or mint them.
+
+## Layout
+
+| Path | Role |
+| --- | --- |
+| `collector/` | Collector config: the allowlist that keeps content off the disk |
+| `src/otlp.ts` | OTLP JSON lines to spans; reads only the allowlisted attributes |
+| `src/adapters/genai.ts` | span to `kind` / `toolClass` |
+| `src/adapters/claude-code.ts` | session log to the same spans, one run per turn |
+| `src/adapters/tool-class.ts` | tool name to tool class, shared by both adapters |
+| `src/input.ts` | detects the format, feeds either adapter line by line |
+| `src/codec.ts` | signals to a permalink fragment and back |
+| `src/traits.ts` | title and traits, from the signals alone |
+| `src/web/`, `web/` | the static page |
+| `src/signals.ts` | prune, fold, retry, quantize, bounds; the closed schema |
+| `src/canonical.ts`, `src/hash.ts` | JCS + sha256, the same in Bun and the browser |
+| `src/render/` | grammars, palette, prng, PNG |
+| `src/manifest.ts` | build and verify a piece |
+| `fixtures/generate.ts` | synthetic runs shaped like real LangGraph exports |

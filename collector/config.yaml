@@ -1,0 +1,52 @@
+# Allowlist, not denylist: agent spans carry prompts, completions, tool definitions,
+# user and thread ids, and exception messages. Only what src/otlp.ts reads may reach
+# the disk. error_mode is "propagate" so a statement that fails rejects the batch
+# instead of letting unfiltered spans through.
+#
+# Keep the attribute list in sync with READ_ATTRIBUTES in src/otlp.ts.
+
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  # The LangSmith SDK reports a failed run as an "exception" event on a span whose status
+  # stays OK, so the existence of that event is a signal. Every other event is dropped.
+  filter/events:
+    error_mode: propagate
+    traces:
+      spanevent:
+        - name != "exception"
+
+  transform/allowlist:
+    error_mode: propagate
+    trace_statements:
+      - context: resource
+        statements:
+          - keep_keys(attributes, ["service.name"])
+      - context: scope
+        statements:
+          - delete_matching_keys(attributes, ".*")
+      - context: span
+        statements:
+          - keep_keys(attributes, ["gen_ai.operation.name", "langsmith.span.kind", "gen_ai.tool.name", "gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens"])
+          # Names can embed anything a framework puts there. Equality is all the retry
+          # rule needs, and a hash keeps it.
+          - set(name, SHA256(name))
+          - set(status.message, "")
+      - context: spanevent
+        statements:
+          - delete_matching_keys(attributes, ".*")
+
+exporters:
+  file:
+    path: /out/traces.jsonl
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [filter/events, transform/allowlist]
+      exporters: [file]
