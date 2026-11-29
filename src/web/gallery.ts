@@ -39,7 +39,9 @@ let largestFirst = false;
 
 function open(tile: Tile, scroll: boolean): void {
   if (tile.drawn === null) return;
-  showPiece({ signals: tile.drawn.signals, season: seasonId, grammar: "growth", adapter, label: tile.id, origin });
+  const drawn = tiles.filter((other) => other.drawn !== null);
+  const sameSize = drawn.filter((other) => other.drawn!.traits.size === tile.drawn!.traits.size).length;
+  showPiece({ signals: tile.drawn.signals, season: seasonId, grammar: "growth", adapter, label: tile.id, origin, among: { sameSize, total: drawn.length } });
   if (scroll) el("pieceSection").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 

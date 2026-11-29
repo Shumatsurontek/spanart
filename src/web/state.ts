@@ -14,6 +14,11 @@ export interface Shown {
   label: string;
   /** The visitor's own run, a piece from a link, a piece of a garden link, or one of the page's examples. */
   origin: "yours" | "link" | "garden" | "example";
+  /**
+   * How common this plant's size is among the plants it was opened with. Only ever counted
+   * within the garden on screen: we see nobody else's runs, so there is no wider figure to give.
+   */
+  among?: { sameSize: number; total: number };
 }
 
 export interface Rendered {

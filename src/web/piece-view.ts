@@ -50,7 +50,13 @@ export function showPiece(shown: Shown): void {
 
   const chips = el("traits");
   chips.replaceChildren();
-  for (const [name, value] of traitRows(traits)) {
+  const rows = traitRows(traits);
+  // A lone plant has nothing to be compared with.
+  if (shown.among !== undefined && shown.among.total > 1) {
+    const { sameSize, total } = shown.among;
+    rows.push(["In this garden", `${sameSize === 1 ? `the only ${traits.size}` : `one of ${sameSize} ${traits.size}s`} among ${total.toLocaleString("en")} plants`]);
+  }
+  for (const [name, value] of rows) {
     const chip = document.createElement("li");
     const label = document.createElement("b");
     label.textContent = name;
