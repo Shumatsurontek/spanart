@@ -73,8 +73,8 @@ the one started last before it was made.
 7. **Deploy**: `bunx wrangler deploy`. Nothing to set in Prodigi's dashboard: each order
    carries its own callback address.
 8. **Rate-limit the order routes** in Cloudflare (a WAF rule on `/order` and `/intent`).
-   Creating an order is free for the caller, and the sweep looks at 50 open orders per run:
-   a flood of signed, unpaid orders would delay finding the payments of closed pages.
+   Creating an order is free for the caller, and each costs a quote's worth of CPU and a few
+   writes; a flood of signed, unpaid orders also lengthens the sweep's round (see Scale).
 9. **Point the page at it**: build with `ORDER_URL=https://<worker> bun run build:web`, and
    keep `SHIP_TO` in `src/web/config.ts` equal to `ALLOWED_COUNTRIES`.
 
@@ -114,6 +114,48 @@ faucet gives covers several purchases:
   Prodigi with its own key, and lists it when it is cancelled, in error, or has an issue.
 - The prices are in `src/price.ts`. They can change at any time: each order records the
   amount it was quoted, and that amount is what its payment is checked against.
+
+## Scale
+
+What one order costs, when the page confirms it (the normal case):
+
+| | per order |
+| --- | --- |
+| KV writes | about 8 (order, markers, wallet index, try count, print file) |
+| RPC calls | about 17 (2 to quote, 1 to check the signature, 2 per confirmation poll) |
+| Ledger (Durable Object) | 1 claim |
+| CPU | about half a second to draw the print file, tens of milliseconds for the rest |
+| Printer | 1 order, then 1 read-back per status callback |
+
+Requests are independent: Cloudflare runs as many at once as arrive, and nothing here holds
+state between them. What bounds the system, in the order it would be felt:
+
+1. **The RPC endpoint.** It is the only shared, metered resource on the path of every
+   purchase. The public ones are rate-limited; a provider's plan sets the real ceiling.
+2. **The sweep's round.** It takes 50 open orders per run, every five minutes, and carries on
+   from where it stopped, so every order gets its turn: with N orders open, each is looked at
+   every ⌈N / 50⌉ × 5 minutes. It only matters for buyers who closed the page after paying;
+   everyone else is confirmed by their own page within seconds, however long the round is.
+   One run stays under a thousand calls to the store and the chain in the worst case.
+3. **KV writes.** At about 8 an order, a plan that includes a million writes a month covers
+   about 125,000 orders; past that they are billed, not refused.
+4. **The ledger**: one object, about a thousand claims a second. Not a limit in practice.
+
+Two properties of KV are designed around rather than hoped away:
+
+- **One write a second per key.** A request changes an order in memory and writes it once.
+  The tests run against a store that refuses a second write within a second, so a change
+  that breaks this fails them. When two requests do collide on one order (a page and the
+  sweep), one gets `STORE_UNAVAILABLE`, which the page and the sweep both retry.
+- **A write can take a minute to be seen elsewhere.** No decision relies on reading back what
+  another request just wrote: which order a transaction paid for is decided in the ledger,
+  and sending an order to print twice is harmless (the order id is the printer's idempotency
+  key). The one known gap: a buyer who signs again with a different wallet at the very moment
+  the sweep is writing that order can have the new signature overwritten; their payment is
+  then refused as `WRONG_PAYER` and has to be settled by hand.
+
+An unpaid order expires a day after it was created, whatever happens in between, so the
+store does not grow with abandoned orders. Paid orders are kept; that is the only growth.
 
 ## Working on it locally
 

@@ -1,7 +1,7 @@
 /** A call to an outside service that did not succeed. */
 export class ProviderError extends Error {
   constructor(
-    readonly provider: "prodigi" | "chain" | "ledger",
+    readonly provider: "prodigi" | "chain" | "ledger" | "store",
     /** HTTP status, or 0 when the call never got an answer. */
     readonly status: number,
   ) {

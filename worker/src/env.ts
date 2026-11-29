@@ -7,9 +7,11 @@ import type { Ledger, LedgerNamespace } from "./ledger";
 export interface KvLike {
   get(key: string): Promise<string | null>;
   get(key: string, type: "arrayBuffer"): Promise<ArrayBuffer | null>;
-  put(key: string, value: string | Uint8Array, options?: { expirationTtl?: number }): Promise<void>;
+  /** `expiration` is a time, in seconds since the epoch; `expirationTtl` a delay from now. */
+  put(key: string, value: string | Uint8Array, options?: { expirationTtl?: number; expiration?: number }): Promise<void>;
   delete(key: string): Promise<void>;
-  list(options: { prefix: string; limit: number }): Promise<{ keys: { name: string }[] }>;
+  /** One page of keys. `list_complete` false means there are more, from `cursor`. */
+  list(options: { prefix: string; limit: number; cursor?: string }): Promise<{ keys: { name: string }[]; list_complete?: boolean; cursor?: string }>;
 }
 
 export interface Env {

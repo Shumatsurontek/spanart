@@ -57,7 +57,12 @@ const env: Env = {
     }) as Env["ORDERS"]["get"],
     put: async (key, value) => void kv.set(key, value),
     delete: async (key) => void kv.delete(key),
-    list: async ({ prefix, limit }) => ({ keys: [...kv.keys()].filter((name) => name.startsWith(prefix)).slice(0, limit).map((name) => ({ name })) }),
+    // A page at a time, like the real store: the cursor is the last name handed out.
+    list: async ({ prefix, limit, cursor }) => {
+      const names = [...kv.keys()].filter((name) => name.startsWith(prefix) && (cursor === undefined || name > cursor)).sort();
+      const page = names.slice(0, limit);
+      return { keys: page.map((name) => ({ name })), list_complete: names.length <= limit, ...(names.length <= limit ? {} : { cursor: page.at(-1)! }) };
+    },
   },
   LEDGER: { idFromName: () => "payments", get: () => ({ fetch: async () => new Response("unused", { status: 500 }) }) },
   PRODIGI_API_KEY: "test_dev",

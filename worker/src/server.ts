@@ -23,7 +23,7 @@ import { priceOf } from "../../src/price";
 import { encodePng } from "../../src/render/png";
 import { type Transfer, type Verdict, chainOf, isAddress, isTxHash, verifyPayment } from "./chain";
 import type { Deps, Env } from "./env";
-import { MAX_FULFIL_ATTEMPTS, type Order, clearOpen, flagAttention, listAttention, listOpen, loadArtwork, loadOrder, markOpen, saveArtwork, saveOrder } from "./orders";
+import { MAX_FULFIL_ATTEMPTS, type Order, clearOpen, countTry, listAttention, loadArtwork, loadOrder, nextOpenOrders, noteWalletOrder, persist, saveArtwork, walletOrderIds } from "./orders";
 import { createPrintOrder, readPrintOrder } from "./prodigi";
 import { ProviderError, type ShippingAddress, sameString } from "./shared";
 import { seal, unseal } from "./vault";
@@ -145,7 +145,7 @@ async function createOrder(body: Record<string, unknown>, env: Env, deps: Deps):
     attempts: 0,
     shipping: await seal(shipping, env.ADDRESS_KEY),
   };
-  await saveOrder(env, order);
+  await persist(env, deps.now(), null, order);
   return json(
     { orderId: order.id, posterDigest, usdc: price.usdc, units: order.amountUnits, tier: price.tier, chainId: Number(env.CHAIN_ID), token, payTo: env.PAY_TO, message: orderMessage(order) },
     200,
@@ -163,29 +163,25 @@ async function recordIntent(body: Record<string, unknown>, env: Env, deps: Deps)
   if (!(await deps.chain.signed(address, orderMessage(order), signature))) return json({ error: "BAD_SIGNATURE" }, 400);
   // A different wallet than before restarts the search for its payment.
   const { scannedToBlock: _restart, ...unscanned } = order;
-  await saveOrder(env, { ...unscanned, payer: address });
-  await markOpen(env, order.id, true);
+  await persist(env, deps.now(), order, { ...unscanned, payer: address });
+  await noteWalletOrder(env, address, order.id);
   return json({ state: "created" }, 200);
 }
 
-/** Redraw the poster at print definition, store it, and send it to the printer. */
+/** An order a person has to look at, and why. */
+const attention = (order: Order, reason: string): Order => ({ ...order, state: "needs_attention", attentionReason: reason });
+
+/**
+ * Redraw the poster at print definition, store it, and send it to the printer. Answers the
+ * order as it now stands; the caller writes it, once.
+ */
 async function fulfil(env: Env, deps: Deps, order: Order): Promise<Order> {
-  if (order.shipping === undefined) {
-    await flagAttention(env, order.id, "no_shipping_address", order);
-    return { ...order, state: "needs_attention" };
-  }
-  const attempt: Order = { ...order, attempts: order.attempts + 1 };
-  await saveOrder(env, attempt);
-  if (attempt.attempts > MAX_FULFIL_ATTEMPTS) {
-    await flagAttention(env, order.id, "too_many_attempts", attempt);
-    return { ...attempt, state: "needs_attention" };
-  }
+  if (order.shipping === undefined) return attention(order, "no_shipping_address");
+  const attempt: Order = { ...order, attempts: await countTry(env, order.id) };
+  if (attempt.attempts > MAX_FULFIL_ATTEMPTS) return attention(attempt, "too_many_attempts");
   const poster = composePoster(decodeGarden(order.garden), order.kind);
-  if (poster.digest !== order.posterDigest) {
-    // The renderer changed between payment and print: never print something else than what was sold.
-    await flagAttention(env, order.id, "poster_changed", attempt);
-    return { ...attempt, state: "needs_attention" };
-  }
+  // The renderer changed between payment and print: never print something else than what was sold.
+  if (poster.digest !== order.posterDigest) return attention(attempt, "poster_changed");
   await saveArtwork(env, order.id, encodePng(poster.image, PRINT_SCALE));
   const artworkUrl = `${env.PUBLIC_BASE_URL}/artwork/${order.id}/${order.artworkToken}.png`;
   const callbackUrl = `${env.PUBLIC_BASE_URL}/prodigi/callback/${env.PRODIGI_CALLBACK_TOKEN}`;
@@ -195,22 +191,13 @@ async function fulfil(env: Env, deps: Deps, order: Order): Promise<Order> {
     // The printer has the address now: ours is removed.
     const { shipping: _removed, ...withoutAddress } = attempt;
     const submitted: Order = { ...withoutAddress, state: "submitted", printOrderId: print.id };
-    await saveOrder(env, submitted);
-    await clearOpen(env, order.id);
-    // The printer took the order but says it will not go on by itself.
-    if (print.trouble !== null) {
-      await flagAttention(env, order.id, print.trouble, submitted);
-      return { ...submitted, state: "needs_attention" };
-    }
-    return submitted;
+    // The printer may take the order and say it will not go on by itself.
+    return print.trouble === null ? submitted : attention(submitted, print.trouble);
   } catch (error) {
-    if (!(error instanceof ProviderError)) throw error;
-    if (error.permanent) {
-      // The printer refused this order (an address it cannot ship to, a retired product):
-      // sending it again cannot help. The address is kept so a person can place it by hand.
-      await flagAttention(env, order.id, `printer_refused_${error.status}`, attempt);
-      return { ...attempt, state: "needs_attention" };
-    }
+    if (!(error instanceof ProviderError) || error.provider !== "prodigi") throw error;
+    // The printer refused this order (an address it cannot ship to, a retired product):
+    // sending it again cannot help. The address is kept so a person can place it by hand.
+    if (error.permanent) return attention(attempt, `printer_refused_${error.status}`);
     // The printer is unreachable. The order stays paid, and the scheduled sweep tries again.
     return attempt;
   }
@@ -218,26 +205,27 @@ async function fulfil(env: Env, deps: Deps, order: Order): Promise<Order> {
 
 type Settlement = Verdict | { paid: false; pending: false; reason: "TX_ALREADY_USED" };
 
-/** Check a transaction against an order and, when it pays, mark the order paid. */
+/**
+ * Check a transaction against an order. When it pays, the order is answered as paid; the
+ * caller writes it. What makes the payment stick is the ledger's claim, not that write: if
+ * the request dies here, the next look at the order verifies and claims again, same answer.
+ */
 async function settle(env: Env, deps: Deps, order: Order, payer: string, hash: string): Promise<{ order: Order; verdict: Settlement }> {
   const { token, minConfirmations } = chainConfig(env);
   const verdict = await verifyPayment(deps.chain, hash, { token, payTo: env.PAY_TO, payer, units: BigInt(order.amountUnits), afterBlock: BigInt(order.createdBlock), minConfirmations });
   if (!verdict.paid) return { order, verdict };
   // Claimed only once verified: otherwise anyone could lock someone else's payment by naming it.
-  // If what follows fails, the same order claims again and gets the same answer.
   if ((await deps.ledger.claim(hash, order.id)) !== order.id) return { order, verdict: { paid: false, pending: false, reason: "TX_ALREADY_USED" } };
-  const paid: Order = { ...order, state: "paid", txHash: hash };
-  await saveOrder(env, paid);
-  await markOpen(env, order.id, false);
-  return { order: paid, verdict };
+  return { order: { ...order, state: "paid", txHash: hash }, verdict };
 }
 
 async function confirm(body: Record<string, unknown>, env: Env, deps: Deps): Promise<Response> {
   const { orderId, txHash } = body;
   if (typeof orderId !== "string" || typeof txHash !== "string" || !isTxHash(txHash)) return json({ error: "BAD_REQUEST" }, 400);
-  let order = await loadOrder(env, orderId);
-  if (order === null) return json({ error: "ORDER_NOT_FOUND" }, 404);
+  const loaded = await loadOrder(env, orderId);
+  if (loaded === null) return json({ error: "ORDER_NOT_FOUND" }, 404);
 
+  let order = loaded;
   if (order.state === "created") {
     if (order.payer === undefined) return json({ error: "NOT_SIGNED" }, 409);
     const settled = await settle(env, deps, order, order.payer, txHash);
@@ -248,6 +236,7 @@ async function confirm(body: Record<string, unknown>, env: Env, deps: Deps): Pro
     order = settled.order;
   }
   if (order.state === "paid") order = await fulfil(env, deps, order);
+  await persist(env, deps.now(), loaded, order);
   // "paid" here means the printer could not be reached yet; the sweep keeps trying.
   return json({ state: order.state }, 200);
 }
@@ -285,9 +274,16 @@ async function prodigiCallback(request: Request, env: Env, deps: Deps, token: st
     return json({ error: "PRINTER_UNAVAILABLE" }, 503);
   }
   if (state.orderId === null || state.trouble === null) return json({ received: true }, 200);
-  const order = await loadOrder(env, state.orderId);
-  if (order === null) return json({ received: true, ignored: true }, 200);
-  await flagAttention(env, order.id, state.trouble, order);
+  try {
+    const order = await loadOrder(env, state.orderId);
+    if (order === null) return json({ received: true, ignored: true }, 200);
+    await persist(env, deps.now(), order, attention(order, state.trouble));
+  } catch (error) {
+    if (!(error instanceof ProviderError)) throw error;
+    // Callbacks come in bursts and the store takes one write a second per order: answer an
+    // error so this one is delivered again.
+    return json({ error: "STORE_UNAVAILABLE" }, 503);
+  }
   return json({ received: true }, 200);
 }
 
@@ -332,7 +328,7 @@ export async function handle(request: Request, env: Env, deps: Deps): Promise<Re
       response = body instanceof Response ? body : await route.handle(body, env, deps);
     } catch (error) {
       if (!(error instanceof ProviderError)) throw error;
-      // The chain or the ledger could not be reached. Nothing is concluded about the payment.
+      // The chain, the ledger or the store could not be reached. Nothing is concluded about the payment.
       response = json({ error: `${error.provider.toUpperCase()}_UNAVAILABLE` }, 503);
     }
     for (const [name, value] of Object.entries(headers)) response.headers.set(name, value);
@@ -366,7 +362,10 @@ function outranked(order: Order, transfer: Transfer, rivals: readonly Order[]): 
   });
 }
 
-/** Look on the chain, up to `upTo`, for the payment of an order whose page never confirmed it. */
+/**
+ * Look on the chain, up to `upTo`, for the payment of an order whose page never confirmed
+ * it. Answers the order as it now stands (paid, or searched further); the caller writes it.
+ */
 async function findPayment(env: Env, deps: Deps, order: Order, payer: string, rivals: readonly Order[], upTo: bigint): Promise<Order> {
   const { token, logRange } = chainConfig(env);
   let from = order.scannedToBlock === undefined ? BigInt(order.createdBlock) + 1n : BigInt(order.scannedToBlock);
@@ -387,14 +386,28 @@ async function findPayment(env: Env, deps: Deps, order: Order, payer: string, ri
   const resume = (held !== null && held < from ? held : from).toString();
   // Nothing new was read (the order is younger than what the sweep leaves to the page).
   if (resume === (order.scannedToBlock ?? (BigInt(order.createdBlock) + 1n).toString())) return order;
-  const searched: Order = { ...order, scannedToBlock: resume };
-  await saveOrder(env, searched);
-  return searched;
+  return { ...order, scannedToBlock: resume };
+}
+
+/**
+ * Another order of the same wallet, read to rank it against the one being looked at. One
+ * that cannot be read is left out, and said: it fails loudly at its own turn, and must not
+ * take the wallet's other orders down with it.
+ */
+async function readRival(env: Env, id: string): Promise<Order | null> {
+  try {
+    return await loadOrder(env, id);
+  } catch (error) {
+    if (error instanceof ProviderError) throw error;
+    console.error(`sweep: order ${id} cannot be read: ${(error as Error).name}`);
+    return null;
+  }
 }
 
 /**
  * Runs on a schedule. Two jobs, both bounded: find the payment of an order whose page was
  * closed before it could confirm, and send to the printer the paid orders it could not take.
+ * Each run takes the next page of open orders, so every one gets its turn however many there are.
  */
 export async function sweep(env: Env, deps: Deps): Promise<void> {
   const { minConfirmations } = chainConfig(env);
@@ -403,37 +416,42 @@ export async function sweep(env: Env, deps: Deps): Promise<void> {
   // sweep can only infer it. Everything older is deep enough to count.
   const upTo = head - (SWEEP_GRACE_BLOCKS > minConfirmations ? SWEEP_GRACE_BLOCKS : minConfirmations);
   let failed = 0;
-  // One order failing is about that order only: it must not keep the others from being
-  // served. The chain or the ledger being down stops the pass: every order would fail alike.
-  const attempt = async (id: string, work: () => Promise<void>) => {
+
+  // A wallet's other open orders, found by wallet and not in this run's page: which order a
+  // payment is for must not depend on how the list happens to be cut. Read once per wallet.
+  const byWallet = new Map<string, Promise<Order[]>>();
+  const rivalsOf = async (order: Order, payer: string): Promise<Order[]> => {
+    const wallet = payer.toLowerCase();
+    if (!byWallet.has(wallet)) {
+      byWallet.set(
+        wallet,
+        walletOrderIds(env, wallet).then(async (ids) => (await Promise.all(ids.map((id) => readRival(env, id)))).filter((other): other is Order => other !== null)),
+      );
+    }
+    return (await byWallet.get(wallet)!).filter((other) => other.id !== order.id && other.state === "created" && other.payer?.toLowerCase() === wallet);
+  };
+
+  for (const id of await nextOpenOrders(env)) {
     try {
-      await work();
+      const loaded = await loadOrder(env, id);
+      if (loaded === null) {
+        // The order expired unpaid; its marker goes with it.
+        await clearOpen(env, id);
+        continue;
+      }
+      let order = loaded;
+      if (order.state === "created" && order.payer !== undefined) order = await findPayment(env, deps, order, order.payer, await rivalsOf(order, order.payer), upTo);
+      if (order.state === "paid") order = await fulfil(env, deps, order);
+      await persist(env, deps.now(), loaded, order);
     } catch (error) {
-      if (error instanceof ProviderError) throw error;
+      // The chain or the ledger being down stops the pass: every order would fail alike.
+      if (error instanceof ProviderError && error.provider !== "store") throw error;
+      // Anything else is about this order only (the store takes one write a second per
+      // order, and a page may be writing it right now). It must not keep the others from
+      // being served.
       console.error(`sweep: order ${id} failed: ${(error as Error).name}`);
       failed++;
     }
-  };
-
-  const open: Order[] = [];
-  for (const id of await listOpen(env)) {
-    await attempt(id, async () => {
-      const order = await loadOrder(env, id);
-      // The order expired unpaid; its marker goes with it.
-      if (order === null) await clearOpen(env, id);
-      else open.push(order);
-    });
-  }
-  for (const listed of open) {
-    await attempt(listed.id, async () => {
-      let order = listed;
-      if (order.state === "created" && order.payer !== undefined) {
-        const payer = order.payer.toLowerCase();
-        const rivals = open.filter((other) => other.id !== listed.id && other.state === "created" && other.payer?.toLowerCase() === payer);
-        order = await findPayment(env, deps, order, order.payer, rivals, upTo);
-      }
-      if (order.state === "paid") await fulfil(env, deps, order);
-    });
   }
   // Fail the run so it shows as failed, after every other order has had its turn.
   if (failed > 0) throw new Error(`sweep: ${failed} order(s) failed`);

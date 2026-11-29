@@ -11,7 +11,7 @@ import { type ChainLog, type ChainReader, type ChainReceipt, type Transfer, chai
 import type { Deps, Env, KvLike } from "../worker/src/env";
 import { SWEEP_GRACE_BLOCKS, handle, orderMessage, sweep } from "../worker/src/server";
 import { type Ledger, PaymentLedger, durableLedger } from "../worker/src/ledger";
-import { MAX_FULFIL_ATTEMPTS, type Order } from "../worker/src/orders";
+import { MAX_FULFIL_ATTEMPTS, type Order, SWEEP_MAX_ORDERS } from "../worker/src/orders";
 import { ProviderError } from "../worker/src/shared";
 import { seal, unseal } from "../worker/src/vault";
 
@@ -36,11 +36,32 @@ const TX_2 = `0x${"22".repeat(32)}`;
 /** 32 zero bytes, base64. A test key, not a secret. */
 const ADDRESS_KEY = btoa(String.fromCharCode(...new Uint8Array(32)));
 
+/** The fake world's time. Each request, and each sweep, happens two seconds after the last. */
+class Clock {
+  ms = NOW;
+}
+
+/**
+ * KV as Cloudflare runs it, where it matters: a key takes one write a second (the next one
+ * fails), and a list comes a page at a time.
+ */
 class FakeKv implements KvLike {
   readonly values = new Map<string, string>();
   /** Binary values (the print files), kept apart so the text ones stay easy to read in tests. */
   readonly bytes = new Map<string, Uint8Array>();
-  readonly ttl = new Map<string, number | undefined>();
+  /** Until when each key lives, in seconds since the epoch; undefined for ever. */
+  readonly expires = new Map<string, number | undefined>();
+  private readonly written = new Map<string, number>();
+  /** Keys whose writes fail, for tests of an outage. */
+  refuses: (key: string) => boolean = () => false;
+  constructor(private readonly clock: Clock) {}
+
+  private touch(key: string): void {
+    if (this.refuses(key)) throw new Error("KV PUT failed: 503 Service Unavailable");
+    const last = this.written.get(key);
+    if (last !== undefined && this.clock.ms - last < 1_000) throw new Error(`KV PUT failed: 429 Too Many Requests (${key})`);
+    this.written.set(key, this.clock.ms);
+  }
   get(key: string): Promise<string | null>;
   get(key: string, type: "arrayBuffer"): Promise<ArrayBuffer | null>;
   async get(key: string, type?: "arrayBuffer"): Promise<string | ArrayBuffer | null> {
@@ -48,17 +69,22 @@ class FakeKv implements KvLike {
     const value = this.bytes.get(key);
     return value === undefined ? null : (new Uint8Array(value).buffer as ArrayBuffer);
   }
-  async put(key: string, value: string | Uint8Array, options?: { expirationTtl?: number }) {
+  async put(key: string, value: string | Uint8Array, options?: { expirationTtl?: number; expiration?: number }) {
+    this.touch(key);
     if (typeof value === "string") this.values.set(key, value);
     else this.bytes.set(key, value);
-    this.ttl.set(key, options?.expirationTtl);
+    this.expires.set(key, options?.expiration ?? (options?.expirationTtl === undefined ? undefined : Math.floor(this.clock.ms / 1000) + options.expirationTtl));
   }
   async delete(key: string) {
+    this.touch(key);
     this.values.delete(key);
     this.bytes.delete(key);
   }
-  async list({ prefix, limit }: { prefix: string; limit: number }) {
-    return { keys: [...this.values.keys()].filter((name) => name.startsWith(prefix)).slice(0, limit).map((name) => ({ name })) };
+  async list({ prefix, limit, cursor }: { prefix: string; limit: number; cursor?: string }) {
+    const names = [...this.values.keys()].filter((name) => name.startsWith(prefix) && (cursor === undefined || name > cursor)).sort();
+    const page = names.slice(0, limit);
+    const complete = names.length <= limit;
+    return { keys: page.map((name) => ({ name })), list_complete: complete, ...(complete ? {} : { cursor: page.at(-1)! }) };
   }
 }
 
@@ -132,7 +158,8 @@ interface Call {
 
 /** A network where the chain and the printer answer what the test tells them to. */
 class FakeWorld {
-  readonly kv = new FakeKv();
+  readonly clock = new Clock();
+  readonly kv = new FakeKv(this.clock);
   readonly chain = new FakeChain();
   readonly ledger = new FakeLedger();
   readonly calls: Call[] = [];
@@ -168,7 +195,7 @@ class FakeWorld {
   };
 
   readonly deps: Deps = {
-    now: () => NOW,
+    now: () => this.clock.ms,
     randomId: () => `id-${++this.ids}`,
     chain: this.chain,
     ledger: this.ledger,
@@ -196,7 +223,13 @@ class FakeWorld {
   }
 
   call(request: Request): Promise<Response> {
+    this.clock.ms += 2_000;
     return handle(request, this.env, this.deps);
+  }
+
+  sweep(): Promise<void> {
+    this.clock.ms += 2_000;
+    return sweep(this.env, this.deps);
   }
 
   post(path: string, body: unknown, origin = SITE_ORIGIN): Promise<Response> {
@@ -273,8 +306,8 @@ describe("an order", () => {
     });
     const order = world.order("id-3");
     expect(order).toMatchObject({ state: "created", kind: "session", attempts: 0, createdBlock: HEAD.toString(), amountUnits: "79000000", amountUsdc: 79 });
-    // Unpaid, it is forgotten after a day, address included.
-    expect(world.kv.ttl.get("order:id-3")).toBe(24 * 60 * 60);
+    // Unpaid, it is forgotten a day after it was created, address included.
+    expect(world.kv.expires.get("order:id-3")).toBe(Math.floor(order.createdAt / 1000) + 24 * 60 * 60);
   });
 
   test("is priced by the size of the plant, and flat for a garden", async () => {
@@ -387,7 +420,7 @@ describe("a payment", () => {
 
     const png = world.kv.bytes.get(`artwork:${orderId}`)!;
     // The file is kept a month for the printer, not for ever.
-    expect(world.kv.ttl.get(`artwork:${orderId}`)).toBe(30 * 24 * 60 * 60);
+    expect(world.kv.expires.get(`artwork:${orderId}`)).toBe(Math.floor(world.clock.ms / 1000) + 30 * 24 * 60 * 60);
     const view = new DataView(png.buffer, png.byteOffset);
     expect([view.getUint32(16), view.getUint32(20)]).toEqual([3600, 4800]);
 
@@ -403,7 +436,7 @@ describe("a payment", () => {
     });
     // A paid order must not expire, the sweep is done with it, and the printer having the
     // address, ours is gone.
-    expect(world.kv.ttl.get(`order:${orderId}`)).toBeUndefined();
+    expect(world.kv.expires.get(`order:${orderId}`)).toBeUndefined();
     expect(world.kv.values.has(`open:${orderId}`)).toBe(false);
     expect(world.order(orderId).shipping).toBeUndefined();
   });
@@ -526,7 +559,7 @@ describe("the scheduled sweep", () => {
   /** Run the sweep once the chain has moved past the time it leaves to the page. */
   const sweepLater = async () => {
     world.chain.head += SWEEP_GRACE_BLOCKS;
-    await sweep(world.env, world.deps);
+    await world.sweep();
   };
   /** A second order by the same wallet, started after the first. */
   const secondOrder = async () => {
@@ -547,7 +580,7 @@ describe("the scheduled sweep", () => {
 
   test("leaves a recent payment to the page, which knows what it paid for", async () => {
     await signedAndPaid();
-    await sweep(world.env, world.deps);
+    await world.sweep();
     expect(world.order(orderId).state).toBe("created");
     expect(await (await world.confirm(orderId)).json()).toEqual({ state: "submitted" });
   });
@@ -604,20 +637,20 @@ describe("the scheduled sweep", () => {
     await world.sign(orderId);
     const start = BigInt(world.order(orderId).createdBlock) + 1n;
     world.chain.head += 1_000n;
-    await sweep(world.env, world.deps);
+    await world.sweep();
     // A long way behind: four ranges of 100 blocks, then it stops until the next run.
     expect(world.chain.logQueries).toEqual([0n, 100n, 200n, 300n].map((offset) => [start + offset, start + offset + 99n]));
     expect(world.order(orderId).scannedToBlock).toBe((start + 400n).toString());
 
     world.chain.logQueries = [];
-    await sweep(world.env, world.deps);
-    await sweep(world.env, world.deps);
+    await world.sweep();
+    await world.sweep();
     // Caught up: it stops short of the blocks left to the page, and has nothing more to read.
     const upTo = world.chain.head - SWEEP_GRACE_BLOCKS;
     expect(world.chain.logQueries.at(-1)).toEqual([start + 800n, upTo]);
     expect(world.order(orderId).scannedToBlock).toBe((upTo + 1n).toString());
     world.chain.logQueries = [];
-    await sweep(world.env, world.deps);
+    await world.sweep();
     expect(world.chain.logQueries).toEqual([]);
   });
 
@@ -627,7 +660,7 @@ describe("the scheduled sweep", () => {
     await sweepLater();
     expect(world.order(orderId).scannedToBlock).toBeUndefined();
     world.chain.head += 10n;
-    await sweep(world.env, world.deps);
+    await world.sweep();
     expect(world.order(orderId).scannedToBlock).toBe((HEAD + 11n).toString());
     await world.sign(orderId, STRANGER);
     expect(world.order(orderId)).toMatchObject({ payer: STRANGER });
@@ -640,18 +673,18 @@ describe("the scheduled sweep", () => {
     expect(await (await world.confirm(orderId)).json()).toEqual({ state: "paid" });
     // Still paid, still holding the address, still on the sweep's list.
     expect(world.order(orderId).shipping).toBeDefined();
-    await sweep(world.env, world.deps);
+    await world.sweep();
     expect(world.order(orderId)).toMatchObject({ state: "paid", attempts: 2 });
-    await sweep(world.env, world.deps);
+    await world.sweep();
     expect(world.order(orderId)).toMatchObject({ state: "submitted", attempts: 3 });
-    await sweep(world.env, world.deps);
+    await world.sweep();
     expect(world.printerCalls().map((call) => JSON.parse(call.body).idempotencyKey)).toEqual([orderId, orderId, orderId]);
   });
 
   test("forgets the marker of an order that expired", async () => {
     await world.sign(orderId);
     world.kv.values.delete(`order:${orderId}`);
-    await sweep(world.env, world.deps);
+    await world.sweep();
     expect(world.kv.values.has(`open:${orderId}`)).toBe(false);
   });
 
@@ -661,14 +694,107 @@ describe("the scheduled sweep", () => {
     const second = await secondOrder();
     world.pay(TX, GARDEN_UNITS);
     world.chain.head += SWEEP_GRACE_BLOCKS;
-    await expect(sweep(world.env, world.deps)).rejects.toThrow("sweep: 1 order(s) failed");
+    await expect(world.sweep()).rejects.toThrow("sweep: 1 order(s) failed");
     expect(world.order(second).state).toBe("submitted");
   });
 
   test("stops when the chain is down", async () => {
     await world.sign(orderId);
     world.chain.down = true;
-    await expect(sweep(world.env, world.deps)).rejects.toBeInstanceOf(ProviderError);
+    await expect(world.sweep()).rejects.toBeInstanceOf(ProviderError);
+  });
+});
+
+describe("at scale, the store's limits are respected", () => {
+  // Every test in this file already runs against a store that refuses a second write to a
+  // key within a second, as Cloudflare's does: a request that wrote an order twice would fail.
+
+  test("an unpaid order is forgotten a day after it was created, however often the sweep rewrites it", async () => {
+    await world.sign(orderId);
+    const due = Math.floor(world.order(orderId).createdAt / 1000) + 24 * 60 * 60;
+    for (let run = 0; run < 3; run++) {
+      world.chain.head += 400n;
+      await world.sweep();
+    }
+    expect(world.order(orderId).scannedToBlock).toBeDefined();
+    expect(world.kv.expires.get(`order:${orderId}`)).toBe(due);
+    expect(world.kv.expires.get(`open:${orderId}`)).toBe(due);
+  });
+
+  test("the sweep takes a page of open orders each run, and every order gets its turn", async () => {
+    await world.sign(orderId);
+    // Many signed, unpaid orders by other wallets, written straight into the store.
+    const template = world.order(orderId);
+    const total = SWEEP_MAX_ORDERS * 2 + 10;
+    for (let n = 0; n < total; n++) {
+      const id = `bulk-${String(n).padStart(4, "0")}`;
+      world.kv.values.set(`order:${id}`, JSON.stringify({ ...template, id, payer: `0x${n.toString(16).padStart(40, "0")}` }));
+      world.kv.values.set(`open:${id}`, "1");
+    }
+    world.chain.head += 400n;
+    const searched = () => [...world.kv.values.keys()].filter((key) => key.startsWith("order:") && world.order(key.slice(6)).scannedToBlock !== undefined).length;
+
+    await world.sweep();
+    expect(searched()).toBe(SWEEP_MAX_ORDERS);
+    // 250 blocks to read for each, a hundred at a time: the work of a run is bounded by its page.
+    expect(world.chain.logQueries.length).toBe(SWEEP_MAX_ORDERS * 3);
+    await world.sweep();
+    expect(searched()).toBe(SWEEP_MAX_ORDERS * 2);
+    await world.sweep();
+    expect(searched()).toBe(total + 1);
+    // The list is done: the next run starts from the top again.
+    expect(world.kv.values.has("sweep:cursor")).toBe(false);
+  });
+
+  test("which order a payment is for does not depend on how the list is cut", async () => {
+    // Order one was signed for and given up; order two, by the same wallet, was paid for.
+    // Enough markers sit between them that a run sees the first without the second.
+    await world.sign(orderId);
+    world.chain.head += 1n;
+    const second = (await world.quote(garden)).orderId;
+    await world.sign(second);
+    for (let n = 0; n < SWEEP_MAX_ORDERS - 1; n++) world.kv.values.set(`open:${orderId}-gone-${String(n).padStart(3, "0")}`, "1");
+    world.pay(TX, GARDEN_UNITS);
+    world.chain.head += SWEEP_GRACE_BLOCKS;
+
+    await world.sweep();
+    expect([world.order(orderId).state, world.order(second).state]).toEqual(["created", "created"]);
+    await world.sweep();
+    expect([world.order(orderId).state, world.order(second).state]).toEqual(["created", "submitted"]);
+  });
+
+  test("a store that refuses a write is an outage to retry, never a verdict", async () => {
+    await signedAndPaid();
+    world.kv.refuses = (key) => key === `order:${orderId}`;
+    const response = await world.confirm(orderId);
+    expect([response.status, await response.json()]).toEqual([503, { error: "STORE_UNAVAILABLE" }]);
+    world.kv.refuses = () => false;
+    // The printer was reached the first time; the same order sent again prints nothing more.
+    world.printerOutcome = "AlreadyExists";
+    expect(await (await world.confirm(orderId)).json()).toEqual({ state: "submitted" });
+  });
+
+  test("a run that dies before the printer every time is counted, then shown to a person", async () => {
+    await signedAndPaid();
+    world.kv.refuses = (key) => key === `artwork:${orderId}`;
+    for (let i = 0; i < MAX_FULFIL_ATTEMPTS; i++) expect((await world.confirm(orderId)).status).toBe(503);
+    expect(await (await world.confirm(orderId)).json()).toEqual({ state: "needs_attention" });
+    expect(world.order(orderId)).toMatchObject({ state: "needs_attention", attentionReason: "too_many_attempts", txHash: TX });
+    expect(world.printerCalls().length).toBe(0);
+  });
+
+  test("the printer's callbacks arriving in a burst are answered so they come again", async () => {
+    await signedAndPaid();
+    await world.confirm(orderId);
+    world.printOrder = { stage: "Cancelled", issues: [], details: HEALTHY, merchantReference: orderId };
+    world.kv.refuses = (key) => key === `order:${orderId}`;
+    const event = { data: { order: { id: "ord_print_1" } } };
+    expect((await world.call(printerCallback(event))).status).toBe(503);
+    world.kv.refuses = () => false;
+    expect((await world.call(printerCallback(event))).status).toBe(200);
+    expect(world.order(orderId).attentionReason).toBe("printer_cancelled");
+    // Told again about the same trouble: nothing more to write.
+    expect((await world.call(printerCallback(event))).status).toBe(200);
   });
 });
 
@@ -680,7 +806,7 @@ describe("when something fails after payment", () => {
     expect(world.order(orderId)).toMatchObject({ state: "needs_attention", attentionReason: "printer_refused_422" });
     await world.confirm(orderId);
     world.chain.head += SWEEP_GRACE_BLOCKS;
-    await sweep(world.env, world.deps);
+    await world.sweep();
     expect(world.printerCalls().length).toBe(1);
 
     expect((await world.call(new Request("https://orders.test/admin/attention"))).status).toBe(401);
