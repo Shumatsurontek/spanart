@@ -2,7 +2,7 @@
 //
 //   POST /checkout          the page sends the shape of the runs; we answer a Stripe URL
 //   POST /stripe/webhook    Stripe says it is paid; we redraw the poster and send it to print
-//   POST /prodigi/webhook   the printer reports on an order; a stuck one goes to a person
+//   POST /prodigi/callback/:t  the printer reports on an order; a stuck one goes to a person
 //   GET  /artwork/:id/:t    the printer fetches the file
 //   GET  /admin/attention   paid orders a person has to look at
 //
@@ -104,8 +104,12 @@ async function fulfil(env: Env, deps: Deps, order: Order, session: CheckoutSessi
   const artworkUrl = `${env.PUBLIC_BASE_URL}/artwork/${order.id}/${order.artworkToken}.png`;
 
   try {
-    const printOrderId = await createPrintOrder(env, deps, order.id, artworkUrl, shipping);
-    await saveOrder(env, { ...attempt, state: "submitted", printOrderId });
+    const callbackUrl = `${env.PUBLIC_BASE_URL}/prodigi/callback/${env.PRODIGI_CALLBACK_TOKEN}`;
+    const print = await createPrintOrder(env, deps, order.id, artworkUrl, callbackUrl, shipping);
+    const submitted: Order = { ...attempt, state: "submitted", printOrderId: print.id };
+    await saveOrder(env, submitted);
+    // The printer took the order but says it will not go on by itself.
+    if (print.trouble !== null) await flagAttention(env, order.id, print.trouble, submitted);
     return json({ received: true }, 200);
   } catch (error) {
     if (!(error instanceof ProviderError)) throw error;
@@ -145,17 +149,19 @@ async function stripeWebhook(request: Request, env: Env, deps: Deps): Promise<Re
 }
 
 /**
- * The printer accepts an order before it knows it can make it. What happens next (a hold on
- * payment, a refusal, a cancellation) only arrives here, so this is where a paid order that
- * will not be printed is caught instead of going unnoticed.
+ * The printer posts every change of an order's status here. The call is not signed, so
+ * nothing in it is believed: the address carries a secret token, and the order is read back
+ * from the printer with our own key before anything is concluded. This is where a paid
+ * order that will not be printed is caught instead of going unnoticed.
  */
-async function prodigiWebhook(request: Request, env: Env, deps: Deps): Promise<Response> {
-  const payload = await request.text();
-  if (!(await verifyWebhook(payload, request.headers.get("x-prodigi-signature"), env.PRODIGI_WEBHOOK_SECRET, deps.now()))) {
-    return json({ error: "BAD_SIGNATURE" }, 400);
+async function prodigiCallback(request: Request, env: Env, deps: Deps, token: string): Promise<Response> {
+  if (env.PRODIGI_CALLBACK_TOKEN === "" || !sameString(token, env.PRODIGI_CALLBACK_TOKEN)) return json({ error: "NOT_FOUND" }, 404);
+  let printOrderId: unknown;
+  try {
+    printOrderId = ((await request.json()) as { data?: { order?: { id?: unknown } } }).data?.order?.id;
+  } catch {
+    return json({ error: "BAD_REQUEST" }, 400);
   }
-  const event = JSON.parse(payload) as { data?: { orderId?: unknown } };
-  const printOrderId = event.data?.orderId;
   if (typeof printOrderId !== "string") return json({ received: true, ignored: true }, 200);
 
   let state: Awaited<ReturnType<typeof readPrintOrder>>;
@@ -188,7 +194,8 @@ export async function handle(request: Request, env: Env, deps: Deps): Promise<Re
     if (request.method === "POST") return checkout(request, env, deps);
   }
   if (url.pathname === "/stripe/webhook" && request.method === "POST") return stripeWebhook(request, env, deps);
-  if (url.pathname === "/prodigi/webhook" && request.method === "POST") return prodigiWebhook(request, env, deps);
+  const callbackMatch = /^\/prodigi\/callback\/([\w-]+)$/.exec(url.pathname);
+  if (callbackMatch !== null && request.method === "POST") return prodigiCallback(request, env, deps, callbackMatch[1]!);
   const artworkMatch = /^\/artwork\/([\w-]+)\/([\w-]+)\.png$/.exec(url.pathname);
   if (artworkMatch !== null && request.method === "GET") return artwork(env, artworkMatch[1]!, artworkMatch[2]!);
   if (url.pathname === "/admin/attention" && request.method === "GET") {

@@ -20,19 +20,19 @@ export interface Env {
   // Secrets, set with `wrangler secret put`. Never committed.
   STRIPE_SECRET_KEY: string;
   STRIPE_WEBHOOK_SECRET: string;
-  /** `sandbox_…` or `live_…`: with Prodigi v5 the key, not the URL, selects the mode. */
+  /** The sandbox key starts with `test_`; the live key belongs to the live base URL only. */
   PRODIGI_API_KEY: string;
-  /** Signing secret of the Prodigi webhook subscription. */
-  PRODIGI_WEBHOOK_SECRET: string;
+  /** Unguessable part of the URL the printer calls back. Its callbacks are not signed. */
+  PRODIGI_CALLBACK_TOKEN: string;
   ADMIN_TOKEN: string;
 
   // Plain configuration, in wrangler.toml.
   STRIPE_PRICE_ID: string;
-  /** https://api.prodigi.com/v5, for sandbox and live alike. */
+  /** https://api.sandbox.prodigi.com/v4.0 while testing, https://api.prodigi.com/v4.0 live. */
   PRODIGI_BASE_URL: string;
   /** The 30 x 40 cm poster in Prodigi's catalogue. */
   PRODIGI_SKU: string;
-  /** budget, standard, standardplus, express or overnight. */
+  /** Budget, Standard, StandardPlus, Express or Overnight. */
   PRODIGI_SHIPPING_METHOD: string;
   /** Product attributes as JSON, e.g. {"paperType":"BLP"} for the budget poster. "{}" for none. */
   PRODIGI_ATTRIBUTES: string;

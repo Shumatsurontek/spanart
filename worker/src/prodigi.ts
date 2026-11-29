@@ -1,23 +1,25 @@
-// Prodigi print API, v5 (https://www.prodigi.com/print-api/docs/, public OpenAPI document).
+// Prodigi print API, v4 (https://www.prodigi.com/print-api/docs/v4/).
 //
-// Creating an order with `submit: true` answers 202 as soon as the order is accepted;
-// production starts a few seconds later, and its outcome arrives separately, by webhook
-// or by reading the order. A 202 therefore means "accepted", never "printed".
+// v4 is what this account's keys work with: sandbox keys start with `test_`, and Prodigi's
+// newer v5 API does not accept them. The v5 version of this file is in the branch history.
+//
+// Creating an order answers at once with an outcome. Production then proceeds on its own,
+// and each change of status is posted to the order's callbackUrl.
 
 import type { Deps, Env } from "./env";
 import { ProviderError, type ShippingAddress } from "./stripe";
 
 const PRODIGI_TIMEOUT_MS = 20_000;
 
-/** Order states in which the printer will not go on by itself. */
-const STUCK_STATUSES = new Set(["on_hold", "failed", "cancelled"]);
+/** Create-order outcomes where the order exists but will not go on by itself. */
+const TROUBLED_OUTCOMES = new Set(["createdwithissues", "onhold"]);
 
 async function call(env: Env, deps: Deps, path: string, init: RequestInit): Promise<Response> {
   let response: Response;
   try {
     response = await deps.fetch(`${env.PRODIGI_BASE_URL}${path}`, {
       ...init,
-      headers: { "x-api-key": env.PRODIGI_API_KEY, "content-type": "application/json", ...init.headers },
+      headers: { "x-api-key": env.PRODIGI_API_KEY, "content-type": "application/json" },
       signal: AbortSignal.timeout(PRODIGI_TIMEOUT_MS),
     });
   } catch {
@@ -27,18 +29,25 @@ async function call(env: Env, deps: Deps, path: string, init: RequestInit): Prom
   return response;
 }
 
+export interface PrintOrder {
+  /** The printer's order id. */
+  id: string;
+  /** A code when a person has to look, null when the printer is carrying on. */
+  trouble: string | null;
+}
+
 /**
- * Sends one poster to print and returns the printer's order id. `orderId` is the
- * Idempotency-Key: a webhook replayed after a timeout gets the existing order back and
- * queues nothing new.
+ * Sends one poster to print. `orderId` is the idempotencyKey: a webhook replayed after a
+ * timeout gets the existing order back ("AlreadyExists") and nothing new is printed.
  */
-export async function createPrintOrder(env: Env, deps: Deps, orderId: string, artworkUrl: string, shipping: ShippingAddress): Promise<string> {
+export async function createPrintOrder(env: Env, deps: Deps, orderId: string, artworkUrl: string, callbackUrl: string, shipping: ShippingAddress): Promise<PrintOrder> {
   // Some products cannot be ordered without attributes (the budget poster needs a paper type).
   const attributes = JSON.parse(env.PRODIGI_ATTRIBUTES) as Record<string, string>;
   const body = {
     merchantReference: orderId,
+    idempotencyKey: orderId,
     shippingMethod: env.PRODIGI_SHIPPING_METHOD,
-    submit: true,
+    callbackUrl,
     recipient: {
       name: shipping.name,
       ...(shipping.email === null ? {} : { email: shipping.email }),
@@ -55,35 +64,38 @@ export async function createPrintOrder(env: Env, deps: Deps, orderId: string, ar
       {
         merchantReference: "poster",
         sku: env.PRODIGI_SKU,
-        quantity: 1,
+        copies: 1,
         // Keep the whole sheet visible; never let the printer crop or stretch it.
         sizing: "fitPrintArea",
-        ...(Object.keys(attributes).length === 0 ? {} : { attributes }),
+        attributes,
         assets: [{ printArea: "default", url: artworkUrl }],
       },
     ],
   };
-  const response = await call(env, deps, "/orders", { method: "POST", headers: { "idempotency-key": orderId }, body: JSON.stringify(body) });
-  const created = (await response.json()) as { data?: { id?: unknown } };
-  if (typeof created.data?.id !== "string") throw new ProviderError("prodigi", 502);
-  return created.data.id;
+  const response = await call(env, deps, "/orders", { method: "POST", body: JSON.stringify(body) });
+  const created = (await response.json()) as { outcome?: unknown; order?: { id?: unknown } };
+  if (typeof created.order?.id !== "string") throw new ProviderError("prodigi", 502);
+  // The documentation writes outcomes in both cases ("Created", "created").
+  const outcome = typeof created.outcome === "string" ? created.outcome.toLowerCase() : "";
+  return { id: created.order.id, trouble: TROUBLED_OUTCOMES.has(outcome) ? `printer_${outcome}` : null };
 }
 
 export interface PrintOrderState {
   /** Our order id, as sent in merchantReference. */
   orderId: string | null;
-  /** A code when a person has to look, null when the printer is carrying on. */
   trouble: string | null;
 }
 
-/** Reads the printer's order and says whether it is stuck. */
+/** Reads the printer's own record of an order and says whether it is stuck. */
 export async function readPrintOrder(env: Env, deps: Deps, printOrderId: string): Promise<PrintOrderState> {
   const response = await call(env, deps, `/orders/${encodeURIComponent(printOrderId)}`, { method: "GET" });
-  const { data } = (await response.json()) as { data?: { status?: unknown; merchantReference?: unknown; issues?: unknown } };
-  const status = typeof data?.status === "string" ? data.status : "";
-  const hasIssues = Array.isArray(data?.issues) && data.issues.length > 0;
-  // A submitted order that fell back to draft with an issue was refused; a draft without
-  // one has simply not been processed yet.
-  const stuck = STUCK_STATUSES.has(status) || (status === "draft" && hasIssues);
-  return { orderId: typeof data?.merchantReference === "string" ? data.merchantReference : null, trouble: stuck ? `printer_${status}` : null };
+  const { order } = (await response.json()) as {
+    order?: { merchantReference?: unknown; status?: { stage?: unknown; issues?: unknown; details?: Record<string, unknown> } };
+  };
+  const status = order?.status;
+  let trouble: string | null = null;
+  if (status?.stage === "Cancelled") trouble = "printer_cancelled";
+  else if (Object.values(status?.details ?? {}).includes("Error")) trouble = "printer_error";
+  else if (Array.isArray(status?.issues) && status.issues.length > 0) trouble = "printer_issue";
+  return { orderId: typeof order?.merchantReference === "string" ? order.merchantReference : null, trouble };
 }
