@@ -8,3 +8,5 @@ site/
 # Local keys. Never committed.
 .env
 .env.*
+# Local secrets for `wrangler dev`. Never committed.
+.dev.vars

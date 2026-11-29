@@ -7,7 +7,7 @@
 // and each change of status is posted to the order's callbackUrl.
 
 import type { Deps, Env } from "./env";
-import { ProviderError, type ShippingAddress } from "./stripe";
+import { ProviderError, type ShippingAddress } from "./shared";
 
 const PRODIGI_TIMEOUT_MS = 20_000;
 

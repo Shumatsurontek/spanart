@@ -7,7 +7,7 @@ import type { RunSignals } from "./signals";
 export interface Traits {
   /** Named after the blossom colour of the tool class used most. */
   species: string;
-  size: string;
+  size: SizeName;
   /** Model and tool calls. */
   steps: number;
   /** Failed calls. */
@@ -33,7 +33,10 @@ const SPECIES: Record<ToolClass, string> = {
 /** A run that called no tool is all foliage. */
 const SPECIES_WITHOUT_TOOLS = "Evergreen";
 
-const SIZES: ReadonlyArray<readonly [maxSteps: number, name: string]> = [
+export const SIZE_NAMES = ["Sprout", "Sapling", "Tree", "Elder", "Grove"] as const;
+export type SizeName = (typeof SIZE_NAMES)[number];
+
+const SIZES: ReadonlyArray<readonly [maxSteps: number, name: SizeName]> = [
   [3, "Sprout"],
   [12, "Sapling"],
   [40, "Tree"],
@@ -49,7 +52,7 @@ const CANOPIES: ReadonlyArray<readonly [maxBits: number, name: string]> = [
   [Number.POSITIVE_INFINITY, "dense"],
 ];
 
-function firstUnder(table: ReadonlyArray<readonly [number, string]>, value: number): string {
+function firstUnder<Name extends string>(table: ReadonlyArray<readonly [number, Name]>, value: number): Name {
   return table.find(([max]) => value <= max)![1];
 }
 

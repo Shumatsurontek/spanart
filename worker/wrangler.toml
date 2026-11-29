@@ -1,9 +1,9 @@
-# The order server. Every value marked REPLACE is yours to fill; secrets are not here:
-#   wrangler secret put STRIPE_SECRET_KEY
-#   wrangler secret put STRIPE_WEBHOOK_SECRET
+# The order server. Every value marked REPLACE is yours to fill. Secrets are not here:
 #   wrangler secret put PRODIGI_API_KEY
 #   wrangler secret put PRODIGI_CALLBACK_TOKEN
+#   wrangler secret put ADDRESS_KEY        (openssl rand -base64 32)
 #   wrangler secret put ADMIN_TOKEN
+# No wallet key goes anywhere: this server only reads the chain.
 name = "spanart-orders"
 main = "src/index.ts"
 compatibility_date = "2026-11-01"
@@ -11,6 +11,10 @@ compatibility_date = "2026-11-01"
 # Drawing a poster at print size takes far more than the free plan's 10 ms of CPU.
 [limits]
 cpu_ms = 30000
+
+# Finds payments whose page was closed, and retries the printer after an outage.
+[triggers]
+crons = ["*/5 * * * *"]
 
 [[kv_namespaces]]
 binding = "ORDERS"
@@ -20,8 +24,30 @@ id = "REPLACE_WITH_KV_NAMESPACE_ID"
 binding = "ARTWORK"
 bucket_name = "spanart-artwork"
 
+# Decides which order a transaction paid for (src/ledger.ts).
+[[durable_objects.bindings]]
+name = "LEDGER"
+class_name = "PaymentLedger"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["PaymentLedger"]
+
 [vars]
-STRIPE_PRICE_ID = "price_REPLACE"
+# Base Sepolia, the test network, first. The USDC contract follows from the chain. Going live
+# changes these together: CHAIN_ID = "8453", RPC_URL = a Base endpoint, and the printer's
+# live URL and key below. A test network refuses to run against the live printer.
+# The public endpoints are rate-limited: fine for testing, too little for sales. If the URL
+# of yours contains a key, remove this line and use `wrangler secret put RPC_URL` instead.
+CHAIN_ID = "84532"
+RPC_URL = "https://sepolia.base.org"
+# The wallet that receives payments: a public address.
+PAY_TO = "0xREPLACE_WITH_YOUR_ADDRESS"
+# Base makes a block every 2 seconds: 10 blocks is about 20 seconds.
+MIN_CONFIRMATIONS = "10"
+# Widest block range the RPC endpoint accepts in one log query. The public Base endpoints
+# allow 200 (measured); check yours with `bun run scripts/chain-check.ts <url> <chain> <range>`.
+LOG_RANGE_BLOCKS = "200"
 # Sandbox first (its key starts with test_). Live is https://api.prodigi.com/v4.0, with the live key.
 PRODIGI_BASE_URL = "https://api.sandbox.prodigi.com/v4.0"
 # Matte art paper, 200 gsm, 30 x 40 cm. The budget poster is GLOBAL-BLP-12X16 with
@@ -32,5 +58,4 @@ PRODIGI_SHIPPING_METHOD = "Standard"
 PRODIGI_ATTRIBUTES = '{}'
 ALLOWED_COUNTRIES = "FR,BE,DE,ES,IT,NL"
 SITE_ORIGIN = "https://shumatsurontek.github.io"
-SITE_URL = "https://shumatsurontek.github.io/spanart/"
 PUBLIC_BASE_URL = "https://spanart-orders.REPLACE.workers.dev"

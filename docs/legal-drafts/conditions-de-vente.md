@@ -6,11 +6,25 @@
 plusieurs exécutions d'agent fournies par l'acheteur. Chaque poster est fabriqué à la demande
 et unique à l'acheteur.
 
-**Prix.** [À COMPLÉTER] € TTC, frais de livraison [inclus / en sus : À COMPLÉTER]. Le prix
-affiché au moment du paiement est celui qui s'applique.
+**Prix.** Le prix dépend de la taille de la plante (ou est fixe pour un jardin) : de
+[À COMPLÉTER] à [À COMPLÉTER] USDC, livraison incluse dans les pays livrés
+[équivalent en euros TTC : À COMPLÉTER]. Le prix annoncé avant la signature de la commande
+est celui qui s'applique ; il est enregistré avec la commande.
 
-**Commande et paiement.** Le paiement est traité par Stripe. La commande est ferme à la
-confirmation du paiement.
+**Commande et paiement.** Le paiement se fait en USDC sur le réseau Base, depuis le
+portefeuille de l'acheteur, directement vers celui du vendeur. Aucun intermédiaire de
+paiement n'intervient. L'acheteur signe d'abord la commande avec son portefeuille (sans
+frais), puis envoie le paiement ; les frais de réseau sont à sa charge. La commande est ferme
+quand le paiement est confirmé sur le réseau. **Un paiement sur Base est irréversible** : ni
+une banque ni un tiers ne peut l'annuler.
+
+**Paiement non reconnu.** Un paiement envoyé depuis un autre portefeuille que celui qui a
+signé la commande, d'un montant inférieur au prix, ou dans un autre jeton que l'USDC, n'est
+pas rattaché automatiquement à la commande. Écrire à [À COMPLÉTER] avec le numéro de commande
+et l'identifiant de la transaction : la situation est réglée à la main.
+
+**Remboursement.** Tout remboursement est fait par le vendeur, en USDC, vers le portefeuille
+qui a payé. [À COMPLÉTER : même nombre d'USDC, ou valeur en euros au jour de l'achat.]
 
 **Fabrication et livraison.** L'impression et l'expédition sont assurées par Prodigi.
 Pays livrés : [À COMPLÉTER]. Délai indicatif : [À COMPLÉTER] jours ouvrés.
