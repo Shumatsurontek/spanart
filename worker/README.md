@@ -156,9 +156,18 @@ themselves: keep enough on the card, and convert when you choose to.
   declined signature, a declined payment, too little USDC, a reload while waiting, and a
   payment the page never hears of, found by the sweep and given to the right order.
 
+- **End to end on a local copy of Base Sepolia** (`anvil --fork-url https://sepolia.base.org
+  --chain-id 84532 --block-time 1`, a test account given USDC), with the real Worker in
+  `wrangler dev`, the real page, and Prodigi's sandbox. A garden poster bought from the page:
+  the signature verified, 79 USDC moved by the real USDC contract to the receiving address,
+  the print order created in the sandbox under our order id, the address deleted. Then a
+  payment the page never heard of, made after an order the same wallet had given up: the
+  sweep found it on the chain, printed the right order, and the same transaction was refused
+  for the other one.
+
 ## Not verified yet
 
-No real payment has gone through: nobody has bought a poster with a real wallet, even on the
-test network. That purchase is the first thing to do after deploying. Also untested for
+Nobody has bought a poster with a real wallet on a public network, test or main, and nothing
+has run on Cloudflare itself. That purchase is the first thing to do after deploying. Also untested for
 real: Prodigi's callbacks reaching a deployed Worker, CPU time on a real Worker, and a
 Durable Object in production rather than in the local runtime.
