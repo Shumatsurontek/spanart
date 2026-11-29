@@ -34,6 +34,8 @@ export interface Env {
   PRODIGI_SKU: string;
   /** budget, standard, standardplus, express or overnight. */
   PRODIGI_SHIPPING_METHOD: string;
+  /** Product attributes as JSON, e.g. {"paperType":"BLP"} for the budget poster. "{}" for none. */
+  PRODIGI_ATTRIBUTES: string;
   /** Comma-separated ISO country codes Stripe may ship to. */
   ALLOWED_COUNTRIES: string;
   /** The page's origin, the only one allowed to call /checkout. */

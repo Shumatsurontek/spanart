@@ -15,9 +15,12 @@ import type { RunSignals } from "./signals";
 import { type Traits, describeTraits } from "./traits";
 
 /** The poster in art pixels, 3:4. */
-export const POSTER_WIDTH = 576;
-export const POSTER_HEIGHT = 768;
-/** Art pixel to print pixel: 3456 x 4608, which is 30 x 40 cm at about 293 dpi. */
+export const POSTER_WIDTH = 600;
+export const POSTER_HEIGHT = 800;
+/**
+ * Art pixel to print pixel: 3600 x 4800, exactly the file the printer's 30 x 40 cm
+ * (12 x 16 in) products expect at 300 dpi, so nothing is resampled on its side.
+ */
 export const PRINT_SCALE = 6;
 /** Plants on one poster. A larger garden keeps its largest runs. */
 export const MAX_POSTER_PLANTS = 64;
@@ -27,14 +30,17 @@ export const POSTER_KINDS = ["month", "session"] as const;
 export type PosterKind = (typeof POSTER_KINDS)[number];
 const GARDEN_TITLE: Record<PosterKind, string> = { month: "A MONTH, GROWN", session: "A SESSION, GROWN" };
 
-const MARGIN = 24;
-const SINGLE_MARGIN = 32;
+const MARGIN = 36;
+/** Leaves exactly the plant's width between the two margins. */
+const SINGLE_MARGIN = 44;
 const SINGLE_PLANT_SCALE = 8;
 const TITLE_SCALES = [4, 3, 2] as const;
 const GARDEN_TITLE_SCALE = 5;
 const SMALL = 2;
 const LINE_GAP = 10;
 const TOP_SPECIES = 3;
+/** Clear space kept above the footer line. */
+const FOOTER_GAP = 22;
 /** Garden grids, densest last: columns, plant scale, gap between plants. */
 const GRIDS = [
   { capacity: 4, columns: 2, scale: 4, gap: 16 },
@@ -136,6 +142,12 @@ export function composePoster(garden: GardenRef, kind: PosterKind): Poster {
     const cell = season.grid * grid.scale;
     const gridWidth = grid.columns * cell + (grid.columns - 1) * grid.gap;
     const left = Math.floor((POSTER_WIDTH - gridWidth) / 2);
+    // A garden that does not fill its grid sits in the middle of the sheet, not at the top
+    // above an empty third.
+    const rows = Math.ceil(pieces.length / grid.columns);
+    const gridHeight = rows * cell + (rows - 1) * grid.gap;
+    const floor = POSTER_HEIGHT - MARGIN - textHeight(SMALL) - FOOTER_GAP;
+    y += Math.max(0, Math.floor((floor - y - gridHeight) / 2));
     pieces.forEach((signals, index) => {
       const x = left + (index % grid.columns) * (cell + grid.gap);
       const top = y + Math.floor(index / grid.columns) * (cell + grid.gap);

@@ -78,8 +78,8 @@ poster, in euros). Total = print + shipping + the tax Prodigi charges.
 | United States | 16.30 | 24.51 |
 
 The budget poster needs a `paperType` attribute (`BLP` or `Silk`, same price). Both products
-expect a 3600 × 4800 px file; the poster is currently drawn at 3456 × 4608, the same 3:4
-ratio, so it prints whole but is resized by 4 %.
+expect a 3600 × 4800 px file, which is exactly what the poster is drawn at. For the budget
+poster, set `PRODIGI_ATTRIBUTES = '{"paperType":"BLP"}'` in `wrangler.toml`.
 
 The account's key answered on API v4 only (v5 refused it, with and without the `sandbox_`
 prefix). `src/prodigi.ts` is written for v5: before any test order, check in the dashboard's

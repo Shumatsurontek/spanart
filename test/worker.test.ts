@@ -72,6 +72,7 @@ class FakeWorld {
     PRODIGI_BASE_URL: "https://printer.test/v5",
     PRODIGI_SKU: "TEST-POSTER-30x40",
     PRODIGI_SHIPPING_METHOD: "standard",
+    PRODIGI_ATTRIBUTES: '{"paperType":"BLP"}',
     ALLOWED_COUNTRIES: "FR, DE",
     SITE_ORIGIN,
     SITE_URL: `${SITE_ORIGIN}/spanart/`,
@@ -213,7 +214,7 @@ describe("paid order", () => {
 
     const png = world.bucket.objects.get(`orders/${orderId}.png`)!;
     const view = new DataView(png.buffer, png.byteOffset);
-    expect([view.getUint32(16), view.getUint32(20)]).toEqual([3456, 4608]);
+    expect([view.getUint32(16), view.getUint32(20)]).toEqual([3600, 4800]);
 
     const [print] = world.printerCalls();
     const sent = JSON.parse(print!.body);
@@ -224,7 +225,7 @@ describe("paid order", () => {
       shippingMethod: "standard",
       merchantReference: orderId,
       recipient: { name: BUYER.name, email: BUYER.email, address: { line1: BUYER.line1, townOrCity: "Paris", postalOrZipCode: "75001", countryCode: "FR" } },
-      items: [{ sku: "TEST-POSTER-30x40", quantity: 1, sizing: "fitPrintArea", assets: [{ printArea: "default", url: `https://orders.test/artwork/${orderId}/${world.order(orderId).artworkToken}.png` }] }],
+      items: [{ sku: "TEST-POSTER-30x40", quantity: 1, sizing: "fitPrintArea", attributes: { paperType: "BLP" }, assets: [{ printArea: "default", url: `https://orders.test/artwork/${orderId}/${world.order(orderId).artworkToken}.png` }] }],
     });
     // A paid order must not expire.
     expect(world.kv.ttl.get(`order:${orderId}`)).toBeUndefined();

@@ -26,6 +26,8 @@ STRIPE_PRICE_ID = "price_REPLACE"
 PRODIGI_BASE_URL = "https://api.prodigi.com/v5"
 PRODIGI_SKU = "REPLACE_WITH_THE_30x40_POSTER_SKU"
 PRODIGI_SHIPPING_METHOD = "standard"
+# Attributes the chosen product requires, as JSON. The budget poster needs a paper type.
+PRODIGI_ATTRIBUTES = '{}'
 ALLOWED_COUNTRIES = "FR,BE,DE,ES,IT,NL"
 SITE_ORIGIN = "https://shumatsurontek.github.io"
 SITE_URL = "https://shumatsurontek.github.io/spanart/"

@@ -33,6 +33,8 @@ async function call(env: Env, deps: Deps, path: string, init: RequestInit): Prom
  * queues nothing new.
  */
 export async function createPrintOrder(env: Env, deps: Deps, orderId: string, artworkUrl: string, shipping: ShippingAddress): Promise<string> {
+  // Some products cannot be ordered without attributes (the budget poster needs a paper type).
+  const attributes = JSON.parse(env.PRODIGI_ATTRIBUTES) as Record<string, string>;
   const body = {
     merchantReference: orderId,
     shippingMethod: env.PRODIGI_SHIPPING_METHOD,
@@ -56,6 +58,7 @@ export async function createPrintOrder(env: Env, deps: Deps, orderId: string, ar
         quantity: 1,
         // Keep the whole sheet visible; never let the printer crop or stretch it.
         sizing: "fitPrintArea",
+        ...(Object.keys(attributes).length === 0 ? {} : { attributes }),
         assets: [{ printArea: "default", url: artworkUrl }],
       },
     ],

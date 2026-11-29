@@ -54,8 +54,8 @@ describe("poster", () => {
   test("encodes at print definition within the size bound", () => {
     const png = encodePng(composePoster({ season: SEASON, pieces }, "month").image, PRINT_SCALE);
     const view = new DataView(png.buffer);
-    expect(view.getUint32(16)).toBe(3456);
-    expect(view.getUint32(20)).toBe(4608);
+    expect(view.getUint32(16)).toBe(3600);
+    expect(view.getUint32(20)).toBe(4800);
   });
 });
 

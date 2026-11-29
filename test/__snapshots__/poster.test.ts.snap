@@ -1,7 +1,7 @@
 // Bun Snapshot v1, https://bun.sh/docs/test/snapshots
 
-exports[`poster is deterministic: the same pieces give the same sheet 1`] = `"0x991f80f15f6ed6a12df83163eccc872391a152ea2be59828f48d268a1d813980"`;
+exports[`poster is deterministic: the same pieces give the same sheet 1`] = `"0xad2cb891c4d9131adc3d023bd8ffc2eb736d6db88178e9ca1d40fb71d1d99eb7"`;
 
-exports[`poster is deterministic: the same pieces give the same sheet 2`] = `"0xe75c5f3605e1ae29de9ef64cf98166f3779b1c1cdff3ae68f6e4afb1b027f0e4"`;
+exports[`poster is deterministic: the same pieces give the same sheet 2`] = `"0xcbac19c44e47f115698a07221c2aa6fa07bbefe4a53fd761476e964441cf3fd8"`;
 
-exports[`poster is deterministic: the same pieces give the same sheet 3`] = `"0x98d125694df247ea43e5ed5386d60889fcb5281ffc8667cdc6b8d0b0e6b60442"`;
+exports[`poster is deterministic: the same pieces give the same sheet 3`] = `"0xad256b5e5d98e8645b27056b9b0c4b34175fb59737124ded00ad6f4fb28c57ab"`;
