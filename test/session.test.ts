@@ -213,7 +213,7 @@ describe("command line", () => {
     const { decodeGarden } = await import("../src/codec");
     const pieces = parseSession(sessionFixture()).map((turn, order) => {
       const signals = extractSignals(turn.spans);
-      return { signals, traits: describeTraits(signals), order };
+      return { id: `run-${order}`, at: order, signals, traits: describeTraits(signals), order, keepable: true };
     });
     // Turn 2 is the smallest of the three.
     expect(largestInOrder(pieces, 2).map((piece) => piece.order)).toEqual([0, 2]);

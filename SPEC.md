@@ -212,6 +212,12 @@ order they should be shown. Limit 60,000 characters; a garden of the 144 largest
 real month measured 48,000. Both kinds of link are inflated into a fixed buffer, so a link
 crafted to expand enormously is rejected rather than expanded.
 
+Signals alone, with no season and no grammar, encode the same way behind the format `s`.
+That form is for keeping a run, not for sharing it: the command stores one per line in
+`~/.spanart/garden.jsonl`, with the time the run started, so that a garden outlives the logs
+it was read from (Claude Code deletes a session after 30 days). About 200 bytes a run,
+measured on 6,882 real ones.
+
 Traits (species from the dominant tool class, size, scars, regrowth, canopy, branches) and
 the title are a pure function of the signals. They are in no digest: anyone can recompute them.
 
@@ -226,6 +232,12 @@ and pixels, so a preview and a printed file can be compared exactly.
 Nothing on a poster is free text: titles and figures are computed from the signals, the rest
 are fixed words. A server can therefore redraw a poster from signals alone, and nothing
 arbitrary can be printed under the spanart name.
+
+The recap card is composed the same way, 480 × 270 drawn three times larger (1440 × 810):
+a stretch of days, the figures of every run in it, the agents it covers from a closed list
+of names, and up to 21 plants. Those are not the largest runs, which all look alike, but a
+pick that follows the garden: every species in it once, then seats in proportion to how
+common each is (highest averages), and within a species its largest runs.
 
 ## 11. Bounds
 

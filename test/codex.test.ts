@@ -180,9 +180,13 @@ describe("the month across agents", () => {
     expect(month.files).toBe(2);
     const claudeTurns = readRuns(sessionFixture()).runs.length;
     expect(month.turns).toBe(claudeTurns + 3);
-    // The Claude Code session is older: its plants come first.
-    expect(month.pieces.slice(0, claudeTurns).every((piece) => piece.order < 1_000_000)).toBe(true);
-    expect(month.pieces.at(-1)!.order).toBeGreaterThanOrEqual(1_000_000);
+    // Whichever agent ran them, the plants are in the order the work started.
+    expect(month.pieces.map((piece) => piece.order)).toEqual(month.pieces.map((_, position) => position));
+    expect(month.pieces.map((piece) => piece.at)).toEqual([...month.pieces.map((piece) => piece.at)].sort((a, b) => a - b));
+    // The Claude Code fixture is dated January, the Codex one February.
+    const codexStart = Date.parse("2026-02-01T00:00:00Z");
+    expect(month.pieces.filter((piece) => piece.at >= codexStart).length).toBe(3);
+    expect(month.pieces.slice(-3).every((piece) => piece.at >= codexStart)).toBe(true);
   });
 
   test("an agent that is not installed is skipped; none at all is said", () => {

@@ -6,6 +6,7 @@ import { canonicalSignals } from "./canonical";
 import { encodePiece } from "./codec";
 import { SpanartError } from "./errors";
 import { type RunSet, readRuns, selectRun } from "./input";
+import { type Kept, keepFile, keepRuns, readKept } from "./keep";
 import { type PieceSpec, buildPiece, pieceImage, verifyPiece } from "./manifest";
 import { DEFAULT_DAYS, type Month, collectMonth, defaultSources, gardenLink } from "./month";
 import { RECAP_AGENTS, RECAP_SCALE, composeRecap } from "./recap";
@@ -19,7 +20,11 @@ const USAGE = `spanart                                       your last 30 days w
 spanart [--days n] [--dir path] [--no-open] [--no-card]
                                               same, with options (--dir: one folder of Claude Code projects)
                                               It also writes spanart-recap.png here: the card to post.
+spanart keep [--days n]                       keep the shape of every run still on this machine
 spanart <command>
+
+Each run read is kept in ~/.spanart/garden.jsonl (its shape only), so that it outlives the
+30 days Claude Code keeps a session. --no-keep turns that off.
 
 Input is a session log of Claude Code (~/.claude/projects/<project>/<session>.jsonl) or of
 Codex (~/.codex/sessions/.../rollout-*.jsonl), one piece per turn; OTLP trace JSON lines
@@ -35,7 +40,9 @@ from the Collector, one piece per trace; or a JSON export of spans.
 
 const DEFAULT_SCALE = 16;
 /** Flags that take no value. */
-const BOOLEAN_FLAGS = new Set(["no-open", "no-card"]);
+const BOOLEAN_FLAGS = new Set(["no-open", "no-card", "no-keep"]);
+/** `spanart keep` looks as far back as a card can claim. */
+const KEEP_DAYS = 366;
 const RECAP_FILE = "spanart-recap.png";
 const TOP_SPECIES = 3;
 
@@ -210,6 +217,7 @@ function printMonth(found: Month, days: number): void {
   console.log(`  ${used.map(([name, files]) => `${files} ${name} sessions`).join(", ")}: ${found.turns} turns, ${found.pieces.length} plants`);
   if (found.undrawn.size > 0) console.log(`  not drawn: ${formatCounts(found.undrawn)}`);
   if (found.unreadable.size > 0) console.log(`  sessions skipped: ${formatCounts(found.unreadable)}`);
+  if (found.restored > 0) console.log(`  ${found.restored} of these plants come from runs kept after their session was deleted`);
   console.log(`  ${steps} steps · ${scars} scars · ${top.map(([name, count]) => `${name} ×${count}`).join("  ")}`);
   console.log(`  largest: "${largest.traits.title}"`);
   console.log(`  ${SITE_URL}#s=${encodePiece({ signals: largest.signals, season: DEFAULT_SEASON, grammar: "growth" })}`);
@@ -228,12 +236,34 @@ function openInBrowser(url: string): string {
   return page;
 }
 
-function month(flags: Map<string, string>): void {
-  const days = Number(flags.get("days") ?? DEFAULT_DAYS);
+function wholeDays(flags: Map<string, string>, fallback: number): number {
+  const days = Number(flags.get("days") ?? fallback);
   if (!Number.isInteger(days) || days < 1 || days > 366) throw new Error("--days is a whole number from 1 to 366");
+  return days;
+}
+
+/** Read the stretch from the logs on this machine and from what was kept, and keep what is new. */
+function gather(flags: Map<string, string>, days: number): Month {
   const dir = flags.get("dir");
+  // A folder given by hand is somebody's sample, not this machine's own work: it is read, not kept.
+  const keeping = dir === undefined && !flags.has("no-keep");
+  const path = keepFile(homedir());
+  const kept: Kept = keeping ? readKept(path) : { runs: [], damaged: 0 };
   const sources = dir === undefined ? defaultSources(homedir()) : [{ name: "Claude Code", root: dir, depth: 1 }];
-  const found = collectMonth(sources, days, Date.now());
+  const found = collectMonth(sources, days, Date.now(), kept.runs);
+  if (keeping) {
+    const added = keepRuns(path, found.pieces.filter((piece) => piece.keepable), kept.runs);
+    const total = kept.runs.length + added;
+    console.log(`\n  kept: ${added} new, ${total} in all, in ${path}`);
+    console.log("        their shape only, so they outlive the 30 days Claude Code keeps a session");
+    if (kept.damaged > 0) console.log(`        ${kept.damaged} damaged lines in that file were skipped`);
+  }
+  return found;
+}
+
+function month(flags: Map<string, string>): void {
+  const days = wholeDays(flags, DEFAULT_DAYS);
+  const found = gather(flags, days);
   const { link, kept } = gardenLink(found.pieces, DEFAULT_SEASON);
   printMonth(found, days);
 
@@ -246,9 +276,15 @@ function month(flags: Map<string, string>): void {
     const agents = RECAP_AGENTS.filter((agent) => [...found.sources].some(([name, files]) => files > 0 && name.toUpperCase() === agent));
     const recap = composeRecap({ season: DEFAULT_SEASON, pieces: found.pieces.map((piece) => piece.signals) }, { days, agents });
     writeFileSync(RECAP_FILE, encodePng(recap.image, RECAP_SCALE));
-    console.log(`\n  card: ${resolve(RECAP_FILE)}  (the ${recap.plants} largest, with the figures of all ${found.pieces.length})`);
+    console.log(`\n  card: ${resolve(RECAP_FILE)}  (${recap.plants} plants, with the figures of all ${found.pieces.length})`);
   }
   console.log("\n  Nothing was uploaded. The links hold the shape of your runs: no prompt, no code, no file name.\n");
+}
+
+function keep(flags: Map<string, string>): void {
+  if (flags.has("dir") || flags.has("no-keep")) throw new Error("keep reads this machine's own sessions: it takes --days only");
+  const found = gather(flags, wholeDays(flags, KEEP_DAYS));
+  console.log(`        read ${found.files} sessions, ${found.pieces.length - found.restored} runs still on this machine\n`);
 }
 
 function main(): void {
@@ -257,6 +293,8 @@ function main(): void {
   if (command === undefined || command.startsWith("--")) return month(parseArgs(process.argv.slice(2)).flags);
   const { positional, flags } = parseArgs(rest);
   switch (command) {
+    case "keep":
+      return keep(flags);
     case "list":
       return list(need(positional[0], "<file>"));
     case "extract":

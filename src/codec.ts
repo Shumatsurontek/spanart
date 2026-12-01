@@ -15,6 +15,9 @@
 //
 // A garden link (#g=) carries many pieces of one season in a single stream:
 // format "1": [season][piece count, varint] then each piece's signals as above.
+//
+// Signals alone, for keeping a run without saying how to draw it:
+// format "s": [signals] as above.
 
 import { deflateSync, inflateSync } from "fflate";
 import { KINDS } from "./adapters/genai";
@@ -42,6 +45,10 @@ export const MAX_GARDEN_PIECES = 144;
 /** Longest garden fragment accepted. Browsers take far more; command lines do not. */
 export const MAX_GARDEN_CHARS = 60_000;
 const MAX_GARDEN_DECODED_BYTES = 1 + VARINT_MAX_BYTES + MAX_GARDEN_PIECES * MAX_SIGNALS_BYTES;
+
+const SIGNALS_FORMAT = "s";
+/** Longest encoding of one run's signals: every node, uncompressed, in base64. */
+export const MAX_SIGNALS_CHARS = 1 + Math.ceil((MAX_SIGNALS_BYTES * 4) / 3) + 64;
 
 export interface PieceRef {
   signals: RunSignals;
@@ -193,6 +200,22 @@ export function decodePiece(encoded: string): PieceRef {
   const signals = unpackSignals(reader);
   finish(reader);
   return { signals, season, grammar };
+}
+
+/** One run's signals as text: no season, no grammar. For storage, not for sharing. */
+export function encodeSignals(signals: RunSignals): string {
+  const out: number[] = [];
+  packSignals(out, signals);
+  return `${SIGNALS_FORMAT}${toBase64Url(deflateSync(Uint8Array.from(out), { level: 9 }))}`;
+}
+
+export function decodeSignals(encoded: string): RunSignals {
+  if (encoded.length > MAX_SIGNALS_CHARS) throw new SpanartError("PERMALINK_TOO_LONG", `${encoded.length} characters, limit ${MAX_SIGNALS_CHARS}`);
+  if (!encoded.startsWith(SIGNALS_FORMAT)) throw new SpanartError("PERMALINK_DECODE", "unknown signals format");
+  const reader = new ByteReader(inflateBounded(encoded.slice(1), MAX_SIGNALS_BYTES));
+  const signals = unpackSignals(reader);
+  finish(reader);
+  return signals;
 }
 
 export interface GardenRef {

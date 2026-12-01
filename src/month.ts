@@ -3,10 +3,12 @@
 // talks to the network.
 
 import { closeSync, openSync, readSync, readdirSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { MAX_GARDEN_PIECES, encodeGarden } from "./codec";
 import { SpanartError } from "./errors";
+import { sha256Bare } from "./hash";
 import { RunReader, type RunSet } from "./input";
+import type { KeptRun } from "./keep";
 import { type RunSignals, extractSignals } from "./signals";
 import { type Traits, describeTraits } from "./traits";
 
@@ -16,14 +18,27 @@ export const DEFAULT_DAYS = 30;
 export const MAX_SESSION_FILES = 5_000;
 const READ_CHUNK_BYTES = 1024 * 1024;
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
+const NS_PER_MS = 1_000_000n;
+/**
+ * A log written to this recently may be a session still running, its last turn unfinished.
+ * Its runs are drawn, but not kept yet: a kept run is never rewritten.
+ */
+export const SETTLED_AFTER_MS = 10 * 60 * 1000;
+const RUN_ID_CHARS = 16;
 /** Pieces dropped per attempt when a garden link is too long. */
 const LINK_SHRINK_STEP = 8;
 
 export interface MonthPiece {
+  /** Names the run (its log's file name and its place in it, hashed), so it is kept once. */
+  id: string;
+  /** When the run started, in milliseconds since the epoch. */
+  at: number;
   signals: RunSignals;
   traits: Traits;
-  /** Sorts pieces in the order they happened: file time, then turn. */
+  /** Position in the garden: the order the work happened. */
   order: number;
+  /** Read from a log on this machine and finished, so it can be kept. False for a run that came from the kept file. */
+  keepable: boolean;
 }
 
 /** Where an agent keeps its session logs, and how many folders deep under there they sit. */
@@ -50,6 +65,8 @@ export interface Month {
   turns: number;
   /** Turns that could not be drawn, by error code. */
   undrawn: Map<string, number>;
+  /** Runs whose log is gone, brought back from the kept file. */
+  restored: number;
   /** Every drawn turn, in order. */
   pieces: MonthPiece[];
 }
@@ -110,20 +127,25 @@ export function readRunsFromFile(path: string): RunSet {
   return reader.finish();
 }
 
-export function collectMonth(sources: SessionSource[], days: number, nowMs: number): Month {
-  const month: Month = { sources: new Map(), files: 0, unreadable: new Map(), turns: 0, undrawn: new Map(), pieces: [] };
+/**
+ * The runs of the last `days` days: those whose logs are on this machine, and those kept
+ * from logs that are gone. A run in both is read from its log.
+ */
+export function collectMonth(sources: SessionSource[], days: number, nowMs: number, kept: readonly KeptRun[] = []): Month {
+  const sinceMs = nowMs - days * MS_PER_DAY;
+  const month: Month = { sources: new Map(), files: 0, unreadable: new Map(), turns: 0, undrawn: new Map(), restored: 0, pieces: [] };
   const files: { path: string; mtimeMs: number }[] = [];
   for (const source of sources) {
-    const found = findSessionFiles(source.root, nowMs - days * MS_PER_DAY, source.depth);
+    const found = findSessionFiles(source.root, sinceMs, source.depth);
     if (found === null) continue;
     month.sources.set(source.name, found.length);
     files.push(...found);
   }
   if (month.sources.size === 0) throw new SpanartError("NO_SESSIONS", `no agent sessions at ${sources.map((source) => source.root).join(" or ")}`);
-  // Oldest first, whichever agent wrote them: the garden is in the order the work happened.
   files.sort((a, b) => a.mtimeMs - b.mtimeMs);
   month.files = files.length;
-  files.forEach((file, fileIndex) => {
+  const read = new Set<string>();
+  for (const file of files) {
     let set: RunSet;
     try {
       set = readRunsFromFile(file.path);
@@ -132,18 +154,35 @@ export function collectMonth(sources: SessionSource[], days: number, nowMs: numb
       // it is counted and reported, not dropped silently.
       if (!(error instanceof SpanartError)) throw error;
       bump(month.unreadable, error.code);
-      return;
+      continue;
     }
-    set.runs.forEach((run, runIndex) => {
+    const keepable = nowMs - file.mtimeMs >= SETTLED_AFTER_MS;
+    for (const run of set.runs) {
       month.turns += 1;
+      // The file's name and the turn, hashed: enough to know a run again, and it says nothing.
+      const id = sha256Bare(`${basename(file.path)}:${run.id}`).slice(0, RUN_ID_CHARS);
+      read.add(id);
       try {
         const signals = extractSignals(run.spans);
-        month.pieces.push({ signals, traits: describeTraits(signals), order: fileIndex * 1_000_000 + runIndex });
+        const startNs = run.spans.reduce((first, span) => (span.startNs < first ? span.startNs : first), run.spans[0]!.startNs);
+        month.pieces.push({ id, at: Number(startNs / NS_PER_MS), signals, traits: describeTraits(signals), order: 0, keepable });
       } catch (error) {
         if (!(error instanceof SpanartError)) throw error;
         bump(month.undrawn, error.code);
       }
-    });
+    }
+  }
+  for (const run of kept) {
+    if (read.has(run.id) || run.at < sinceMs || run.at > nowMs) continue;
+    month.restored += 1;
+    month.turns += 1;
+    month.pieces.push({ id: run.id, at: run.at, signals: run.signals, traits: describeTraits(run.signals), order: 0, keepable: false });
+  }
+  // Oldest first, whichever agent ran it and wherever it was read from. Runs read from one
+  // log already follow each other; the sort is stable, so equal times keep that order.
+  month.pieces.sort((a, b) => a.at - b.at);
+  month.pieces.forEach((piece, position) => {
+    piece.order = position;
   });
   return month;
 }

@@ -78,7 +78,14 @@ transaction.
 ```bash
 npx github:Shumatsurontek/spanart                    # your last 30 days as a garden, opened in the page
 bun run cli --days 7 --no-open                       # the same from the sources, printing the links
+bun run cli keep                                     # keep the shape of every run still on this machine
 ```
+
+The default command reads Claude Code and Codex sessions, writes `spanart-recap.png` (the
+card to post) in the current folder, and keeps each finished run it read in
+`~/.spanart/garden.jsonl`: its start time and its signals, nothing else. With `--days 90`
+or more, runs whose session has since been deleted come back from that file. `--no-keep`
+and `--no-card` turn the two off; `--dir` reads one folder of sessions and keeps nothing.
 
 The package ships one bundled file, `dist/cli.js`, that plain Node runs with nothing to
 install. It is committed, because installing from GitHub runs no build: after changing the
@@ -141,7 +148,9 @@ bun run cli gallery fixtures data
 | `src/input.ts` | detects the format and feeds the right reader, line by line where possible |
 | `src/codec.ts` | signals to a permalink fragment and back |
 | `src/traits.ts` | title and traits, from the signals alone |
-| `src/month.ts` | scans `~/.claude/projects` for the last weeks of sessions (Node only) |
+| `src/month.ts` | scans where Claude Code and Codex keep their sessions, and merges what was kept (Node only) |
+| `src/keep.ts` | the runs kept on this machine, one line each, so a garden outlives its logs (Node only) |
+| `src/recap.ts`, `src/sheet.ts` | the recap card, and the pixel sheet it shares with the poster |
 | `src/poster.ts`, `src/render/pixel-font.ts` | the printable poster, composed as pixels without a canvas |
 | `src/price.ts`, `src/chains.ts` | what a poster costs in USDC, and the chains and USDC contracts accepted; shared by the page and the order server |
 | `src/web/order.ts`, `src/web/wallet.ts` | the page's order flow, and the buyer's wallet spoken to in plain EIP-1193 |
