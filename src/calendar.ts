@@ -13,28 +13,38 @@ import type { IndexedImage } from "./render/png";
 import { Sheet } from "./sheet";
 import type { RunSignals } from "./signals";
 
-/** The banner in art pixels. Drawn three times larger: 1200 x 300. */
-export const CALENDAR_WIDTH = 400;
-export const CALENDAR_HEIGHT = 100;
-export const CALENDAR_SCALE = 3;
+/**
+ * The banner in art pixels. Drawn twice as large, 1024 x 272: exactly the width of the
+ * page's column, so that every art pixel is two screen pixels and none is uneven.
+ */
+export const CALENDAR_WIDTH = 512;
+export const CALENDAR_HEIGHT = 136;
+export const CALENDAR_SCALE = 2;
 /** A year and the days that complete its first week. */
 export const CALENDAR_WEEKS = 53;
 export const MAX_CALENDAR_DAYS = CALENDAR_WEEKS * 7;
 const MS_PER_DAY = 86_400_000;
 
-const CELL = 6;
+const CELL = 8;
 const GAP = 1;
-const GRID_TOP = 34;
-const MONTHS_TOP = 24;
-const MARGIN = 5;
+const GRID_WIDTH = CALENDAR_WEEKS * (CELL + GAP) - GAP;
+/**
+ * One margin for everything: the title, the figures, the months and the footer start and
+ * end on the same verticals as the grid of days.
+ */
+const SIDE = (CALENDAR_WIDTH - GRID_WIDTH) / 2;
+const TOP = 12;
 const TITLE_SCALE = 2;
 const SMALL = 1;
+const MONTHS_TOP = 34;
+const GRID_TOP = 46;
 /**
- * Side of the square drawn for a day, out of CELL, by which quarter of the garden's own
- * active days it falls in, quietest first. Relative to the garden, as a contribution graph
+ * Side of the square drawn for a day, out of CELL, by which third of the garden's own
+ * active days it falls in, quietest first. Even sides only, so a square sits in the middle
+ * of its cell. Relative to the garden, as a contribution graph
  * is: a fixed scale would show a heavy user's year as one solid block.
  */
-const LEVEL_SIDES = [3, 4, 5, CELL] as const;
+const LEVEL_SIDES = [4, 6, CELL] as const;
 const MONTH_LETTERS = "JFMAMJJASOND";
 
 export interface DayStat {
@@ -92,8 +102,10 @@ export function composeCalendar(days: readonly DayStat[], options: { season: num
   if (!Number.isInteger(endDay) || endDay < 0) throw new Error("assertion failed: a calendar ends on a whole day");
   const season = seasonOf(options.season);
   const { paper, text, accent, quiet } = season.ink;
+  if (!Number.isInteger(SIDE)) throw new Error("assertion failed: the grid of days sits on whole pixels");
   const sheet = new Sheet(CALENDAR_WIDTH, CALENDAR_HEIGHT, paper);
-  const right = CALENDAR_WIDTH - MARGIN;
+  const left = SIDE;
+  const right = CALENDAR_WIDTH - SIDE;
 
   // 1 January 1970 was a Thursday. The last column holds the week of `endDay`.
   const weekday = (day: number) => (day + 4) % 7;
@@ -101,8 +113,6 @@ export function composeCalendar(days: readonly DayStat[], options: { season: num
   const shown = days.filter((stat) => stat.day >= firstDay && stat.day <= endDay && stat.runs > 0);
   if (new Set(shown.map((stat) => stat.day)).size !== shown.length) throw new SpanartError("INVALID_SIGNALS", "a day appears twice in the calendar");
 
-  const gridWidth = CALENDAR_WEEKS * (CELL + GAP) - GAP;
-  const left = Math.floor((CALENDAR_WIDTH - gridWidth) / 2);
   const square = (column: number, row: number, side: number, color: number): void => {
     const inset = Math.floor((CELL - side) / 2);
     const x = left + column * (CELL + GAP) + inset;
@@ -110,9 +120,16 @@ export function composeCalendar(days: readonly DayStat[], options: { season: num
     for (let dy = 0; dy < side; dy++) sheet.pixels.fill(color, (y + dy) * CALENDAR_WIDTH + x, (y + dy) * CALENDAR_WIDTH + x + side);
   };
 
-  // Every day of the year is a faint dot; a day with work is a square, larger with more steps.
+  // Every day of the year is a whole cell in a faint weave, so the grid has edges of its own
+  // and they are the edges of the text. A day with work is a square, larger with more steps.
   const faint = season.toolColor.other;
-  for (let day = firstDay; day <= endDay; day++) square(Math.floor((day - firstDay) / 7), weekday(day), 2, faint);
+  for (let day = firstDay; day <= endDay; day++) {
+    const x = left + Math.floor((day - firstDay) / 7) * (CELL + GAP);
+    const y = GRID_TOP + weekday(day) * (CELL + GAP);
+    for (let dy = 0; dy < CELL; dy++) {
+      for (let dx = dy % 2; dx < CELL; dx += 2) sheet.pixels[(y + dy) * CALENDAR_WIDTH + x + dx] = faint;
+    }
+  }
   // How many active days had fewer steps decides the size: days with equal steps look alike.
   const ranked = shown.map((stat) => stat.steps).sort((a, b) => a - b);
   for (const stat of shown) {
@@ -130,10 +147,10 @@ export function composeCalendar(days: readonly DayStat[], options: { season: num
 
   const runs = shown.reduce((sum, stat) => sum + stat.runs, 0);
   const steps = shown.reduce((sum, stat) => sum + stat.steps, 0);
-  sheet.text("A YEAR, GROWN", MARGIN, MARGIN, TITLE_SCALE, text);
-  sheet.textRight(`${grouped(runs)} ${runs === 1 ? "RUN" : "RUNS"} · ${grouped(steps)} STEPS · ${shown.length} ${shown.length === 1 ? "DAY" : "DAYS"}`, right, MARGIN + textHeight(TITLE_SCALE) - textHeight(SMALL), SMALL, quiet);
-  const footerY = CALENDAR_HEIGHT - MARGIN - textHeight(SMALL);
-  sheet.text("SPANART", MARGIN, footerY, SMALL, accent);
+  sheet.text("A YEAR, GROWN", left, TOP, TITLE_SCALE, text);
+  sheet.textRight(`${grouped(runs)} ${runs === 1 ? "RUN" : "RUNS"} · ${grouped(steps)} STEPS · ${shown.length} ${shown.length === 1 ? "DAY" : "DAYS"}`, right, TOP + textHeight(TITLE_SCALE) - textHeight(SMALL), SMALL, quiet);
+  const footerY = CALENDAR_HEIGHT - TOP - textHeight(SMALL);
+  sheet.text("SPANART", left, footerY, SMALL, accent);
   sheet.textRight(`SEASON ${season.id} · ${season.name}`, right, footerY, SMALL, quiet);
   return { image: sheet.image(season.palette), digest: sheet.digest(), activeDays: shown.length };
 }

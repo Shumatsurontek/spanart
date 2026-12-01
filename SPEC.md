@@ -255,9 +255,10 @@ It covers at most 371 days. A day is a count of days since 1970 in UTC, so the s
 draws the same calendar anywhere; no time finer than a day is written. `plants` holds up to
 21 runs as signals (the card's pick), with nothing saying when each ran.
 
-The calendar is a 1200 × 300 banner: one column per week, one square per day, sized by which
-quarter of the garden's own active days it falls in and coloured by the tool class used most
-that day. Sizes are relative to the garden, as in a contribution graph: a fixed scale showed
+The calendar is a banner of 512 × 136 art pixels, drawn twice as large: one column per week,
+one square per day, sized by which third of the garden's own active days it falls in and
+coloured by the tool class used most that day. Its title, figures, months and footer start
+and end on the same verticals as the grid of days. Sizes are relative to the garden, as in a contribution graph: a fixed scale showed
 a heavy user's year as one solid block.
 
 A file that is not one of these is refused: too large (200,000 characters), not JSON, the

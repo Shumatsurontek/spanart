@@ -1,3 +1,3 @@
 // Bun Snapshot v1, https://bun.sh/docs/test/snapshots
 
-exports[`calendar the same days give the same banner, 1200 x 300 once drawn, and the layout is pinned 1`] = `"0xa01f773d366c7f96728e7eaa2b60161862d61a77eb13af1bec2d54c87871c68e"`;
+exports[`calendar the same days give the same banner, 1024 x 272 once drawn, and the layout is pinned 1`] = `"0xfc4fc3325d5b6952382afc4930f01c75829518e1cbe6bf53ef4405b66e79e546"`;

@@ -119,8 +119,14 @@ summary:hover { color: var(--white); }
 .specimen.poster { max-width: 420px; }
 /* The page for teams: plain images of pieces and of a card, in the same pixel frame. */
 .specimen img { display: block; width: 100%; height: auto; image-rendering: pixelated; }
-.specimen.wide { max-width: 960px; margin-top: 28px; }
-.grid.pair { grid-template-columns: repeat(2, minmax(0, 320px)); gap: 32px; }
+/* A frame draws its three lines outside its box. The side margin of a wide frame is the
+   width of those lines, so its outer line sits on the column's edges, where the text starts
+   and ends, and the image inside is 1024 px wide: twice the calendar's art pixels. */
+.specimen.wide { max-width: none; margin: 28px calc(var(--pixel) * 3) 0; }
+/* The card is 480 art pixels wide: shown at exactly twice that. */
+.specimen.card { max-width: calc(960px + 24px); margin: 28px calc(var(--pixel) * 3) 0; }
+/* A piece is 64 art pixels: shown at exactly four times that. */
+.grid.pair { grid-template-columns: repeat(2, calc(256px + 24px)); gap: 36px; padding: 0 calc(var(--pixel) * 3); }
 /* A block of code is set by its <pre>: the inline code style would indent its first line. */
 pre code { font: 14px/1.5 var(--mono); padding: 0; background: none; box-shadow: none; }
 .specimen.poster img { display: block; width: 100%; height: auto; image-rendering: pixelated; }

@@ -36,15 +36,45 @@ describe("days", () => {
 });
 
 describe("calendar", () => {
-  test("the same days give the same banner, 1200 x 300 once drawn, and the layout is pinned", () => {
+  test("the same days give the same banner, 1024 x 272 once drawn, and the layout is pinned", () => {
     const days = summariseDays(spread(60, 3));
     const first = composeCalendar(days, { season: 0, endDay: dayOf(NOW) });
     expect(composeCalendar(days, { season: 0, endDay: dayOf(NOW) }).digest).toBe(first.digest);
     expect([first.image.width, first.image.height]).toEqual([CALENDAR_WIDTH, CALENDAR_HEIGHT]);
     const view = new DataView(encodePng(first.image, CALENDAR_SCALE).buffer);
-    expect([view.getUint32(16), view.getUint32(20)]).toEqual([1200, 300]);
+    expect([view.getUint32(16), view.getUint32(20)]).toEqual([1024, 272]);
     expect(first.digest).toMatchSnapshot();
     expect(composeCalendar(days, { season: 200, endDay: dayOf(NOW) }).digest).not.toBe(first.digest);
+  });
+
+  test("the title, the figures, the months, the grid and the footer share the same two verticals", () => {
+    const end = dayOf(NOW);
+    // A busy day in the first week shown and one in the last: full squares at both ends of the grid.
+    const firstShown = end - ((end + 4) % 7) - 52 * 7;
+    const days = [
+      { day: firstShown, runs: 9, steps: 900, toolClass: "code" as const },
+      { day: end, runs: 9, steps: 900, toolClass: "code" as const },
+    ];
+    const { image } = composeCalendar(days, { season: 0, endDay: end });
+    const paper = image.pixels[0]!;
+    /** First and last inked column of the rows from `top` to `bottom`. */
+    const span = (top: number, bottom: number): [number, number] => {
+      let [first, last] = [image.width, -1];
+      for (let y = top; y < bottom; y++) {
+        for (let x = 0; x < image.width; x++) {
+          if (image.pixels[y * image.width + x] === paper) continue;
+          first = Math.min(first, x);
+          last = Math.max(last, x);
+        }
+      }
+      return [first, last];
+    };
+    const header = span(12, 26);
+    const grid = span(46, 108);
+    const footer = span(image.height - 19, image.height - 12);
+    expect(grid[0]).toBe(image.width - 1 - grid[1]);
+    expect(header).toEqual(grid);
+    expect(footer).toEqual(grid);
   });
 
   test("it shows the year up to its last day, and nothing outside it", () => {
