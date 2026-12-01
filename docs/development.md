@@ -79,6 +79,7 @@ transaction.
 npx github:Shumatsurontek/spanart                    # your last 30 days as a garden, opened in the page
 bun run cli --days 7 --no-open                       # the same from the sources, printing the links
 bun run cli keep                                     # keep the shape of every run still on this machine
+bun run cli profile --user <your GitHub name>        # write spanart/garden.json and garden.png, to publish
 ```
 
 The default command reads Claude Code and Codex sessions, writes `spanart-recap.png` (the
@@ -86,6 +87,12 @@ card to post) in the current folder, and keeps each finished run it read in
 `~/.spanart/garden.jsonl`: its start time and its signals, nothing else. With `--days 90`
 or more, runs whose session has since been deleted come back from that file. `--no-keep`
 and `--no-card` turn the two off; `--dir` reads one folder of sessions and keeps nothing.
+
+`profile` writes a year as a garden to publish: `spanart/garden.json` (per day: runs, steps,
+the tool used most; and the shape of 21 plants) and `spanart/garden.png` (the calendar, for a
+README). It uploads nothing: its owner commits the folder to a repository of theirs, and the
+page draws it from there with `?u=<name>`. To look at one without publishing:
+`bun run build:web && bun run serve`, then open `/?garden=./demo-garden.json`.
 
 The package ships one bundled file, `dist/cli.js`, that plain Node runs with nothing to
 install. It is committed, because installing from GitHub runs no build: after changing the
@@ -151,6 +158,8 @@ bun run cli gallery fixtures data
 | `src/month.ts` | scans where Claude Code and Codex keep their sessions, and merges what was kept (Node only) |
 | `src/keep.ts` | the runs kept on this machine, one line each, so a garden outlives its logs (Node only) |
 | `src/recap.ts`, `src/sheet.ts` | the recap card, and the pixel sheet it shares with the poster |
+| `src/calendar.ts`, `src/profile.ts` | a year as a grid of days, and the garden file a person publishes from their own repository |
+| `src/web/profile-view.ts` | draws a published garden from `?u=<name>` |
 | `src/embed.ts`, `dist/spanart.js`, `scripts/build-embed.ts` | the pipeline as a library for other products, its bundle, and what builds it ([embed.md](embed.md)) |
 | `web/teams.html` | the page for teams that ship an agent; its demonstration is drawn by `dist/spanart.js` |
 | `src/render/seasons/s200/` | a demonstration of a branded season, for a made-up brand |

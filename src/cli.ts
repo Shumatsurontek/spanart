@@ -3,12 +3,14 @@ import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "n
 import { homedir, tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { canonicalSignals } from "./canonical";
+import { CALENDAR_SCALE, composeCalendar } from "./calendar";
 import { encodePiece } from "./codec";
 import { SpanartError } from "./errors";
 import { type RunSet, readRuns, selectRun } from "./input";
 import { type Kept, keepFile, keepRuns, readKept } from "./keep";
 import { type PieceSpec, buildPiece, pieceImage, verifyPiece } from "./manifest";
 import { DEFAULT_DAYS, type Month, collectMonth, defaultSources, gardenLink } from "./month";
+import { buildProfile, encodeProfile } from "./profile";
 import { RECAP_AGENTS, RECAP_SCALE, composeRecap } from "./recap";
 import { DEFAULT_SEASON, GRAMMARS, type Grammar, isGrammar, seasonOf } from "./render";
 import { encodePng } from "./render/png";
@@ -21,6 +23,7 @@ spanart [--days n] [--dir path] [--no-open] [--no-card]
                                               same, with options (--dir: one folder of Claude Code projects)
                                               It also writes spanart-recap.png here: the card to post.
 spanart keep [--days n]                       keep the shape of every run still on this machine
+spanart profile [--out dir] [--user name]     write your year as a garden to publish from a repository of yours
 spanart <command>
 
 Each run read is kept in ~/.spanart/garden.jsonl (its shape only), so that it outlives the
@@ -287,6 +290,32 @@ function keep(flags: Map<string, string>): void {
   console.log(`        read ${found.files} sessions, ${found.pieces.length - found.restored} runs still on this machine\n`);
 }
 
+/** A GitHub login: what the profile's address is built from. */
+const GITHUB_USER = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
+
+function profile(flags: Map<string, string>): void {
+  const user = flags.get("user");
+  if (user !== undefined && !GITHUB_USER.test(user)) throw new Error("--user is a GitHub name");
+  const found = gather(flags, wholeDays(flags, KEEP_DAYS));
+  const made = buildProfile(found.pieces, DEFAULT_SEASON, Date.now());
+  const dir = flags.get("out") ?? "spanart";
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "garden.json"), encodeProfile(made));
+  writeFileSync(join(dir, "garden.png"), encodePng(composeCalendar(made.days, { season: made.season, endDay: made.endDay }).image, CALENDAR_SCALE));
+
+  const runs = made.days.reduce((sum, day) => sum + day.runs, 0);
+  console.log(`\nspanart · your year, to publish\n`);
+  console.log(`  ${resolve(dir, "garden.json")}`);
+  console.log(`  ${resolve(dir, "garden.png")}`);
+  console.log(`\n  What garden.json says, and all it says:`);
+  console.log(`    for each of ${made.days.length} days: how many runs, how many steps, the kind of tool used most`);
+  console.log(`    the shape of ${made.plants.length} plants, picked from ${runs} runs`);
+  console.log(`  A day, never an hour. No prompt, no code, no file name. Read the file: it is short.`);
+  console.log(`\n  Nothing was uploaded. To publish, commit that folder to a repository of yours, and add to its README:\n`);
+  console.log(`    [![My year of agent work, grown](${dir}/garden.png)](${SITE_URL}?u=${user ?? "<your GitHub name>"})\n`);
+  console.log(`  The address draws the garden from the repository named after you; for another, use ?u=name/repository.\n`);
+}
+
 function main(): void {
   const [command, ...rest] = process.argv.slice(2);
   // No command, or only flags: the month garden.
@@ -295,6 +324,8 @@ function main(): void {
   switch (command) {
     case "keep":
       return keep(flags);
+    case "profile":
+      return profile(flags);
     case "list":
       return list(need(positional[0], "<file>"));
     case "extract":

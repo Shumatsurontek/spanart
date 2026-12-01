@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { showcaseSignals } from "../fixtures/showcase";
 import { encodePiece } from "../src/codec";
 import { READ_ATTRIBUTES } from "../src/otlp";
+import { buildProfile, encodeProfile } from "../src/profile";
 import { DEFAULT_SEASON, render, seasonOf } from "../src/render";
 import { encodePng } from "../src/render/png";
 import { SITE_URL } from "../src/site";
@@ -60,6 +61,21 @@ writeFileSync(join(out, "index.html"), html);
 writeFileSync(join(out, "teams.html"), readFileSync(join(root, "web", "teams.html"), "utf8").replaceAll("%SITE_URL%", siteUrl));
 writeFileSync(join(out, "spanart.js"), await bundleEmbed());
 writeFileSync(join(out, "showcase.json"), JSON.stringify({ signals: showcase, readFields: READ_ATTRIBUTES }));
+
+// A published garden to look at before publishing one: the made-up runs, spread over a
+// made-up year by fixed arithmetic (most weekdays, a quiet month, busier towards the end).
+const DAY_MS = 86_400_000;
+const DEMO_DAYS = 330;
+const builtAt = Date.now();
+const demoRuns: { at: number; signals: (typeof showcase)[number] }[] = [];
+for (let back = 0; back < DEMO_DAYS; back++) {
+  const weekday = (Math.floor(builtAt / DAY_MS) - back + 4) % 7;
+  const quietMonth = back > 150 && back < 180;
+  if (weekday === 0 || weekday === 6 || quietMonth || back % 11 === 3) continue;
+  const runsThatDay = 1 + ((back * 7) % 5) + (back < 60 ? 3 : 0);
+  for (let n = 0; n < runsThatDay; n++) demoRuns.push({ at: builtAt - back * DAY_MS, signals: showcase[(back + n * 3) % showcase.length]! });
+}
+writeFileSync(join(out, "demo-garden.json"), encodeProfile(buildProfile(demoRuns, season.id, builtAt)));
 copyFileSync(join(root, "web", "style.css"), join(out, "style.css"));
 copyFileSync(join(root, "web", "fonts", "PixelifySans.ttf"), join(out, "fonts", "PixelifySans.ttf"));
 copyFileSync(join(root, "web", "fonts", "OFL.txt"), join(out, "fonts", "OFL.txt"));

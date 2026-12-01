@@ -38,6 +38,14 @@ const GRIDS = [
   { capacity: MAX_RECAP_PLANTS, columns: 7, scale: 1, gap: 2 },
 ] as const;
 
+/** The plants a card of these runs shows: a pick that follows their own mix (see `pick`). */
+export function recapPieces(pieces: readonly RunSignals[]): RunSignals[] {
+  const traits = pieces.map(describeTraits);
+  const species = new Map<string, number>();
+  for (const piece of traits) species.set(piece.species, (species.get(piece.species) ?? 0) + 1);
+  return pick(pieces, traits, [...species].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)));
+}
+
 export interface RecapOptions {
   /** The stretch the garden covers. Absent, the card is of "a garden", with no claim on time. */
   days?: number;

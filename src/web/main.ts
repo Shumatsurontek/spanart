@@ -10,6 +10,7 @@ import { count, el, report, setStatus } from "./dom";
 import { hideGallery, showGarden, showRuns, wireGallery } from "./gallery";
 import { showPiece, wirePieceView } from "./piece-view";
 import { wirePosterView } from "./poster-view";
+import { openProfile } from "./profile-view";
 import { showShowcase } from "./showcase";
 
 /** Largest file read. The biggest real session log measured was about 100 MB. */
@@ -160,4 +161,5 @@ wirePosterView();
 wireGallery();
 wireFileInputs();
 window.addEventListener("hashchange", openLink);
-openLink();
+// A profile in the address comes first; a piece or a garden in the fragment otherwise.
+if (!openProfile()) openLink();

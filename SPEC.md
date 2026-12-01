@@ -239,6 +239,31 @@ of names, and up to 21 plants. Those are not the largest runs, which all look al
 pick that follows the garden: every species in it once, then seats in proportion to how
 common each is (highest averages), and within a species its largest runs.
 
+### A published garden
+
+A garden is published as one file, `spanart/garden.json`, in a repository its owner controls;
+a page draws it from there (`?u=<name>` reads the repository named after the owner,
+`?u=<name>/<repository>` another one). Nobody hosts it, and there is no account.
+
+The file is plain JSON, one day per line, so its owner can read all of it first:
+
+```
+{"v":0,"season":0,"end":<last day>,"days":[[<days before the end>,<runs>,<steps>,<tool class index, or -1>], ...],"plants":["s...", ...]}
+```
+
+It covers at most 371 days. A day is a count of days since 1970 in UTC, so the same file
+draws the same calendar anywhere; no time finer than a day is written. `plants` holds up to
+21 runs as signals (the card's pick), with nothing saying when each ran.
+
+The calendar is a 1200 × 300 banner: one column per week, one square per day, sized by which
+quarter of the garden's own active days it falls in and coloured by the tool class used most
+that day. Sizes are relative to the garden, as in a contribution graph: a fixed scale showed
+a heavy user's year as one solid block.
+
+A file that is not one of these is refused: too large (200,000 characters), not JSON, the
+wrong shape, a day given twice, or a plant that does not decode. The refusal says where,
+never what the file held.
+
 ## 11. Bounds
 
 Exceeding a bound is an error with a code. Nothing is truncated: a truncated run would

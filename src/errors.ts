@@ -22,6 +22,7 @@ export type ErrorCode =
   | "TOO_MANY_SESSION_FILES"
   | "NO_SESSIONS"
   | "KEEP_FULL"
+  | "INVALID_PROFILE"
   | "UNKNOWN_FORMAT";
 
 /** An operating error with a stable code, so callers branch on the code and not on the text. */
