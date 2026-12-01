@@ -117,6 +117,12 @@ summary:hover { color: var(--white); }
 .order select:focus-visible { outline: 3px solid var(--amber); outline-offset: 3px; }
 .order button { justify-self: start; }
 .specimen.poster { max-width: 420px; }
+/* The page for teams: plain images of pieces and of a card, in the same pixel frame. */
+.specimen img { display: block; width: 100%; height: auto; image-rendering: pixelated; }
+.specimen.wide { max-width: 960px; margin-top: 28px; }
+.grid.pair { grid-template-columns: repeat(2, minmax(0, 320px)); gap: 32px; }
+/* A block of code is set by its <pre>: the inline code style would indent its first line. */
+pre code { font: 14px/1.5 var(--mono); padding: 0; background: none; box-shadow: none; }
 .specimen.poster img { display: block; width: 100%; height: auto; image-rendering: pixelated; }
 .specimen figcaption { font: 600 15px var(--mono); padding: 10px 2px 0; color: var(--mist); }
 

@@ -7,9 +7,11 @@ import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "no
 import { join } from "node:path";
 import { showcaseSignals } from "../fixtures/showcase";
 import { encodePiece } from "../src/codec";
+import { READ_ATTRIBUTES } from "../src/otlp";
 import { DEFAULT_SEASON, render, seasonOf } from "../src/render";
 import { encodePng } from "../src/render/png";
 import { SITE_URL } from "../src/site";
+import { bundleEmbed } from "./build-embed";
 
 const OG_WIDTH = 1200;
 const OG_HEIGHT = 630;
@@ -52,6 +54,12 @@ if (html.includes("%")) {
   if (leftover) throw new Error(`unreplaced placeholder ${leftover[0]} in index.html`);
 }
 writeFileSync(join(out, "index.html"), html);
+
+// The page for teams draws its demonstration with the library itself, the same file a
+// product would ship, from the shapes of the made-up runs and nothing else.
+writeFileSync(join(out, "teams.html"), readFileSync(join(root, "web", "teams.html"), "utf8").replaceAll("%SITE_URL%", siteUrl));
+writeFileSync(join(out, "spanart.js"), await bundleEmbed());
+writeFileSync(join(out, "showcase.json"), JSON.stringify({ signals: showcase, readFields: READ_ATTRIBUTES }));
 copyFileSync(join(root, "web", "style.css"), join(out, "style.css"));
 copyFileSync(join(root, "web", "fonts", "PixelifySans.ttf"), join(out, "fonts", "PixelifySans.ttf"));
 copyFileSync(join(root, "web", "fonts", "OFL.txt"), join(out, "fonts", "OFL.txt"));

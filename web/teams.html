@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>spanart for teams · a recap your users will post</title>
+    <meta name="description" content="Your users' agent runs, drawn as plants in your colours and shared as one card. It runs on their machine and reads the structure of a run, never its text." />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="spanart for teams · a recap your users will post" />
+    <meta property="og:description" content="Your users' agent runs, drawn in your colours. It runs on their machine and reads the structure of a run, never its text." />
+    <meta property="og:url" content="%SITE_URL%teams.html" />
+    <meta property="og:image" content="%SITE_URL%og.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" type="image/png" href="./favicon.png" />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <header class="top">
+      <a class="wordmark" href="./">spanart</a>
+      <nav>
+        <a href="./">Grow yours</a>
+        <a href="https://github.com/Shumatsurontek/spanart">GitHub</a>
+      </nav>
+    </header>
+
+    <main>
+      <section>
+        <p class="eyebrow">For teams that ship an agent</p>
+        <h1>A recap your users will post, in your colours.</h1>
+        <p class="lede">
+          Every run of your agent has a shape: how many steps, which kind of tool, what failed, what was retried. spanart draws that shape as a plant, and a month of them as a garden on one card. Yours would be a season of its own: your palette, your name on it.
+        </p>
+        <p class="muted">It runs on your user's machine. It reads the structure of a run and never its text, so there is no prompt, no code and no file name to leak, review or store.</p>
+      </section>
+
+      <section aria-labelledby="demoHeading">
+        <h2 id="demoHeading">One run, two seasons</h2>
+        <p class="muted">The same made-up run, drawn in the open season and in a season for a brand that does not exist. This page draws them with the file you would ship.</p>
+        <div class="grid pair" id="demoPieces"></div>
+        <figure class="specimen wide">
+          <img id="demoCard" alt="A recap card: thirty days of runs as a garden, in the demonstration brand's colours" />
+          <figcaption>The card a user posts: their stretch of work, in your season.</figcaption>
+        </figure>
+        <p id="demoStatus" class="fine" role="status" aria-live="polite"></p>
+      </section>
+
+      <section>
+        <h2>What you get</h2>
+        <div class="steps">
+          <article>
+            <h3>A season of your own</h3>
+            <p>Your palette, your name, a motif if you want one. A season is a self-contained renderer with its own digest: a piece names the season that drew it, and once a season is frozen its look never changes.</p>
+          </article>
+          <article>
+            <h3>One file to embed</h3>
+            <p>An ES module of about 40&nbsp;KB compressed, with no dependency and no network call. It takes a session log, OpenTelemetry trace lines or a JSON export of spans, and gives back pixels, a PNG, a title and a share link.</p>
+          </article>
+          <article>
+            <h3>A card worth posting</h3>
+            <p>A stretch of work as one image: the figures of every run, and a pick of plants that follows the user's own mix. Each plant redraws from its link, on your page or ours.</p>
+          </article>
+        </div>
+      </section>
+
+      <section>
+        <h2>Why it passes a privacy review</h2>
+        <p class="muted">The reader works by projection: it names the fields it reads and drops everything else before any other code runs. From an OpenTelemetry span, that is the ids, the times, the status and these attributes:</p>
+        <ul class="chips" id="readFields"></ul>
+        <p class="muted">From a span's name it keeps a hash. What comes out is a closed list of numbers and categories, small enough to read by eye. Tests plant a marker in every place content can live and fail if it reaches a piece.</p>
+      </section>
+
+      <section>
+        <h2>In your product</h2>
+        <pre><code>import { runs, piece, card } from "./spanart.js";
+
+const { runs: read } = runs(exportText);        // a session log or a trace export, as text
+const shapes = read.filter((run) => run.signals).map((run) => run.signals);
+
+const plant = piece(shapes[0], { season: YOUR_SEASON });
+image.src = URL.createObjectURL(new Blob([plant.png()], { type: "image/png" }));
+title.textContent = plant.title;                // "Amber Grove, 3 scars"
+
+const recap = card(shapes, { season: YOUR_SEASON, days: 30 });
+download("recap.png", recap.png);               // 1440 × 810, ready to post</code></pre>
+        <p class="fine">The same three calls run in Node, for a command line or a server. The protocol, the bounds and the tests are public: <a href="https://github.com/Shumatsurontek/spanart/blob/main/SPEC.md">SPEC.md</a>.</p>
+      </section>
+
+      <section>
+        <h2>Want a season?</h2>
+        <p class="lede">A season, the embed wired to your export format, and the cards, delivered as static files you host.</p>
+        <div class="row">
+          <a class="button primary" id="contact" href="https://github.com/Shumatsurontek/spanart/issues/new?title=A%20season%20for%20our%20agent&amp;body=Who%20we%20are%2C%20and%20what%20our%20agent%20exports%3A">Tell us about your agent</a>
+          <a class="button" href="./">See it on your own runs first</a>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <p>spanart reads the shape of a run, never its words.</p>
+    </footer>
+
+    <script type="module">
+      import { card, piece } from "./spanart.js";
+
+      const BRAND_SEASON = 200;
+      const status = document.getElementById("demoStatus");
+      const pngUrl = (bytes) => URL.createObjectURL(new Blob([bytes], { type: "image/png" }));
+
+      try {
+        // The shapes of a few made-up runs, as a product would have stored them.
+        const response = await fetch("./showcase.json");
+        if (!response.ok) throw new Error(`showcase.json answered ${response.status}`);
+        const { signals, readFields } = await response.json();
+
+        const pieces = document.getElementById("demoPieces");
+        for (const [label, season] of [["The open season", 0], ["A season for “Acme”", BRAND_SEASON]]) {
+          const drawn = piece(signals[0], { season });
+          const figure = document.createElement("figure");
+          figure.className = "specimen";
+          const image = document.createElement("img");
+          image.src = pngUrl(drawn.png(8));
+          image.alt = `${drawn.title}, drawn in ${label.toLowerCase()}`;
+          const caption = document.createElement("figcaption");
+          caption.textContent = `${label} · ${drawn.title}`;
+          figure.append(image, caption);
+          pieces.append(figure);
+        }
+        document.getElementById("demoCard").src = pngUrl(card(signals, { season: BRAND_SEASON, days: 30 }).png);
+
+        const fields = document.getElementById("readFields");
+        for (const name of readFields) {
+          const chip = document.createElement("li");
+          chip.textContent = name;
+          fields.append(chip);
+        }
+      } catch (error) {
+        // Said on the page: a demo that silently shows nothing would read as a broken product.
+        status.textContent = "The demonstration could not be drawn. The console has the details.";
+        status.classList.add("error");
+        throw error;
+      }
+    </script>
+  </body>
+</html>

@@ -151,6 +151,9 @@ bun run cli gallery fixtures data
 | `src/month.ts` | scans where Claude Code and Codex keep their sessions, and merges what was kept (Node only) |
 | `src/keep.ts` | the runs kept on this machine, one line each, so a garden outlives its logs (Node only) |
 | `src/recap.ts`, `src/sheet.ts` | the recap card, and the pixel sheet it shares with the poster |
+| `src/embed.ts`, `dist/spanart.js`, `scripts/build-embed.ts` | the pipeline as a library for other products, its bundle, and what builds it ([embed.md](embed.md)) |
+| `web/teams.html` | the page for teams that ship an agent; its demonstration is drawn by `dist/spanart.js` |
+| `src/render/seasons/s200/` | a demonstration of a branded season, for a made-up brand |
 | `src/poster.ts`, `src/render/pixel-font.ts` | the printable poster, composed as pixels without a canvas |
 | `src/price.ts`, `src/chains.ts` | what a poster costs in USDC, and the chains and USDC contracts accepted; shared by the page and the order server |
 | `src/web/order.ts`, `src/web/wallet.ts` | the page's order flow, and the buyer's wallet spoken to in plain EIP-1193 |

@@ -8,7 +8,8 @@
     "spanart": "dist/cli.js"
   },
   "files": [
-    "dist/cli.js"
+    "dist/cli.js",
+    "dist/spanart.js"
   ],
   "engines": {
     "node": ">=18"
@@ -22,7 +23,8 @@
     "build:web": "bun run scripts/build-web.ts",
     "serve": "python3 -m http.server 4173 --bind 127.0.0.1 --directory site",
     "seasons": "bun run scripts/seasons.ts",
-    "build:cli": "bun run scripts/build-cli.ts"
+    "build:cli": "bun run scripts/build-cli.ts",
+    "build:embed": "bun run scripts/build-embed.ts"
   },
   "devDependencies": {
     "@noble/hashes": "^2.4.0",
@@ -32,5 +34,8 @@
     "typescript": "^7.0.2",
     "viem": "^2.58.8",
     "zod": "3"
+  },
+  "exports": {
+    ".": "./dist/spanart.js"
   }
 }

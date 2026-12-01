@@ -3,10 +3,11 @@ import { SpanartError } from "../errors";
 import type { RunSignals } from "../signals";
 import { GRAMMARS, type Grammar, type Season, type Trace } from "./season";
 import { season0 } from "./seasons/s0";
+import { season200 } from "./seasons/s200";
 
 export { GRAMMARS, type Grammar, type Season, type Trace };
 
-const SEASONS: ReadonlyMap<number, Season> = new Map([[season0.id, season0]]);
+const SEASONS: ReadonlyMap<number, Season> = new Map([season0, season200].map((season) => [season.id, season]));
 
 /** The season new pieces are drawn in. */
 export const DEFAULT_SEASON = 0;

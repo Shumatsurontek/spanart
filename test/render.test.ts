@@ -120,6 +120,19 @@ describe("seasons", () => {
     expectCode(() => buildPiece(signalsOf("nominal"), { season: 7, grammar: "growth", adapter: "x" }), "UNKNOWN_SEASON");
   });
 
+  test("a branded season is a season like any other: its own colours, its own digest, its own pieces", () => {
+    const signals = signalsOf("deep");
+    const own = buildPiece(signals, { season: SEASON, grammar: "growth", adapter: "x" });
+    const branded = buildPiece(signals, { season: 200, grammar: "growth", adapter: "x" });
+    expect(seasonOf(200)).toMatchObject({ name: "ACME · DEMO", paletteId: "paper-16/0", grid: seasonOf(SEASON).grid });
+    expect(seasonOf(200).palette).not.toEqual(seasonOf(SEASON).palette);
+    expect(branded.manifest).toMatchObject({ season: 200, palette: "paper-16/0", signalsDigest: own.manifest.signalsDigest });
+    expect(branded.manifest.rendererDigest).not.toBe(own.manifest.rendererDigest);
+    // A piece of one season does not verify as a piece of the other.
+    expect(verifyPiece(branded.manifest, signals)).toEqual([]);
+    expect(verifyPiece({ ...branded.manifest, season: SEASON }, signals).map((line) => line.split(":")[0])).toEqual(["rendererDigest", "palette"]);
+  });
+
   test("verify redraws in the season the manifest names", () => {
     const signals = signalsOf("deep");
     const { manifest } = buildPiece(signals, { ...SPEC, grammar: "growth" });

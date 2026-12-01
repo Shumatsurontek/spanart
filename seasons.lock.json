@@ -2,5 +2,9 @@
   "0": {
     "digest": "0xa7bfc0cf488eccbf46d6997162afebaf0bdb79138e7ad61dc907481c6cb433b9",
     "frozen": false
+  },
+  "200": {
+    "digest": "0x9d3593d6095f506df21cb36b3b4e9747e715a49a514e31d6771d0228fcc24c0f",
+    "frozen": false
   }
 }
