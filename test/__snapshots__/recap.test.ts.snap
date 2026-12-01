@@ -1,0 +1,7 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`recap card the same garden gives the same card, and the layouts are pinned 1`] = `"one 0x18164e7107de87934e806a6b4cfcc54561cb3adccd65f92e505b3bcffdb6c03f"`;
+
+exports[`recap card the same garden gives the same card, and the layouts are pinned 2`] = `"few 0x2bc2d9d6b2afdfc323b6143c8a2b1435233ada794008c3d7a8c743fda208ffa9"`;
+
+exports[`recap card the same garden gives the same card, and the layouts are pinned 3`] = `"many 0x35927cdd2a693345415edaf965384fb7f8e755b9a80e2ddc97490eecdd46b4da"`;

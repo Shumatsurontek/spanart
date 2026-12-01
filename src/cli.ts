@@ -1,13 +1,14 @@
 import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { canonicalSignals } from "./canonical";
 import { encodePiece } from "./codec";
 import { SpanartError } from "./errors";
 import { type RunSet, readRuns, selectRun } from "./input";
 import { type PieceSpec, buildPiece, pieceImage, verifyPiece } from "./manifest";
 import { DEFAULT_DAYS, type Month, collectMonth, defaultSources, gardenLink } from "./month";
+import { RECAP_AGENTS, RECAP_SCALE, composeRecap } from "./recap";
 import { DEFAULT_SEASON, GRAMMARS, type Grammar, isGrammar, seasonOf } from "./render";
 import { encodePng } from "./render/png";
 import { type RunSignals, extractSignals } from "./signals";
@@ -15,7 +16,9 @@ import { SITE_URL } from "./site";
 import { describeTraits } from "./traits";
 
 const USAGE = `spanart                                       your last 30 days with Claude Code and Codex, as a garden
-spanart [--days n] [--dir path] [--no-open]   same, with options (--dir: one folder of Claude Code projects)
+spanart [--days n] [--dir path] [--no-open] [--no-card]
+                                              same, with options (--dir: one folder of Claude Code projects)
+                                              It also writes spanart-recap.png here: the card to post.
 spanart <command>
 
 Input is a session log of Claude Code (~/.claude/projects/<project>/<session>.jsonl) or of
@@ -32,7 +35,8 @@ from the Collector, one piece per trace; or a JSON export of spans.
 
 const DEFAULT_SCALE = 16;
 /** Flags that take no value. */
-const BOOLEAN_FLAGS = new Set(["no-open"]);
+const BOOLEAN_FLAGS = new Set(["no-open", "no-card"]);
+const RECAP_FILE = "spanart-recap.png";
 const TOP_SPECIES = 3;
 
 interface Args {
@@ -201,8 +205,9 @@ function printMonth(found: Month, days: number): void {
   const top = [...species].sort((a, b) => b[1] - a[1]).slice(0, TOP_SPECIES);
   const largest = found.pieces.reduce((best, piece) => (piece.signals.nodes.length > best.signals.nodes.length ? piece : best));
 
-  console.log(`\nspanart · your last ${days} days with ${[...found.sources.keys()].join(" and ")}\n`);
-  console.log(`  ${[...found.sources].map(([name, files]) => `${files} ${name} sessions`).join(", ")}: ${found.turns} turns, ${found.pieces.length} plants`);
+  const used = [...found.sources].filter(([, files]) => files > 0);
+  console.log(`\nspanart · your last ${days} days with ${used.map(([name]) => name).join(" and ")}\n`);
+  console.log(`  ${used.map(([name, files]) => `${files} ${name} sessions`).join(", ")}: ${found.turns} turns, ${found.pieces.length} plants`);
   if (found.undrawn.size > 0) console.log(`  not drawn: ${formatCounts(found.undrawn)}`);
   if (found.unreadable.size > 0) console.log(`  sessions skipped: ${formatCounts(found.unreadable)}`);
   console.log(`  ${steps} steps · ${scars} scars · ${top.map(([name, count]) => `${name} ×${count}`).join("  ")}`);
@@ -236,6 +241,13 @@ function month(flags: Map<string, string>): void {
   console.log(`\n  garden: the ${kept} largest turns${kept < found.pieces.length ? ` of ${found.pieces.length}` : ""}`);
   if (flags.has("no-open")) console.log(`  ${url}`);
   else console.log(`  opening ${openInBrowser(url)}`);
+  if (!flags.has("no-card")) {
+    // The card counts the whole stretch, not only the plants a link can carry.
+    const agents = RECAP_AGENTS.filter((agent) => [...found.sources].some(([name, files]) => files > 0 && name.toUpperCase() === agent));
+    const recap = composeRecap({ season: DEFAULT_SEASON, pieces: found.pieces.map((piece) => piece.signals) }, { days, agents });
+    writeFileSync(RECAP_FILE, encodePng(recap.image, RECAP_SCALE));
+    console.log(`\n  card: ${resolve(RECAP_FILE)}  (the ${recap.plants} largest, with the figures of all ${found.pieces.length})`);
+  }
   console.log("\n  Nothing was uploaded. The links hold the shape of your runs: no prompt, no code, no file name.\n");
 }
 

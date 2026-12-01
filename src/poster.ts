@@ -7,10 +7,10 @@
 
 import type { GardenRef } from "./codec";
 import { SpanartError } from "./errors";
-import { sha256Hex } from "./hash";
 import { render, seasonOf } from "./render";
-import { drawText, textHeight, textWidth } from "./render/pixel-font";
+import { textHeight, textWidth } from "./render/pixel-font";
 import type { IndexedImage } from "./render/png";
+import { Sheet, largestInOrder, plural } from "./sheet";
 import type { RunSignals } from "./signals";
 import { type Traits, describeTraits } from "./traits";
 
@@ -56,43 +56,6 @@ export interface Poster {
   plants: number;
 }
 
-class Sheet {
-  readonly pixels: Uint8Array;
-  constructor(paper: number) {
-    this.pixels = new Uint8Array(POSTER_WIDTH * POSTER_HEIGHT).fill(paper);
-  }
-
-  text(text: string, x: number, y: number, scale: number, color: number): void {
-    drawText(this.pixels, POSTER_WIDTH, POSTER_HEIGHT, text, x, y, scale, color);
-  }
-
-  textRight(text: string, right: number, y: number, scale: number, color: number): void {
-    this.text(text, right - textWidth(text, scale), y, scale, color);
-  }
-
-  /** A square piece, each of its pixels drawn scale x scale, top-left at (x, y). */
-  plant(piece: Uint8Array, grid: number, x: number, y: number, scale: number): void {
-    for (let row = 0; row < grid * scale; row++) {
-      const source = Math.floor(row / scale) * grid;
-      const target = (y + row) * POSTER_WIDTH + x;
-      for (let col = 0; col < grid * scale; col++) this.pixels[target + col] = piece[source + Math.floor(col / scale)]!;
-    }
-  }
-}
-
-function plural(count: number, one: string, many: string): string {
-  return `${count} ${count === 1 ? one : many}`;
-}
-
-function largestInOrder(pieces: RunSignals[], count: number): RunSignals[] {
-  return pieces
-    .map((signals, position) => ({ signals, position }))
-    .sort((a, b) => b.signals.nodes.length - a.signals.nodes.length)
-    .slice(0, count)
-    .sort((a, b) => a.position - b.position)
-    .map((entry) => entry.signals);
-}
-
 /** The pieces a poster of this garden shows: all of them, or the largest, in order. */
 export function posterPieces(garden: GardenRef): RunSignals[] {
   return largestInOrder(garden.pieces, MAX_POSTER_PLANTS);
@@ -103,7 +66,7 @@ export function composePoster(garden: GardenRef, kind: PosterKind): Poster {
   if (garden.pieces.length === 0) throw new SpanartError("GARDEN_SIZE", "a poster needs at least one piece");
   const season = seasonOf(garden.season);
   const { paper, text, accent, quiet } = season.ink;
-  const sheet = new Sheet(paper);
+  const sheet = new Sheet(POSTER_WIDTH, POSTER_HEIGHT, paper);
   const pieces = largestInOrder(garden.pieces, MAX_POSTER_PLANTS);
   const traits: Traits[] = pieces.map(describeTraits);
 
@@ -159,13 +122,5 @@ export function composePoster(garden: GardenRef, kind: PosterKind): Poster {
   sheet.text("SPANART", MARGIN, footerY, SMALL, accent);
   sheet.textRight(`SEASON ${season.id} · ${season.name}`, POSTER_WIDTH - MARGIN, footerY, SMALL, quiet);
 
-  const header = new Uint8Array([POSTER_WIDTH >> 8, POSTER_WIDTH & 0xff, POSTER_HEIGHT >> 8, POSTER_HEIGHT & 0xff]);
-  const hashed = new Uint8Array(header.length + sheet.pixels.length);
-  hashed.set(header);
-  hashed.set(sheet.pixels, header.length);
-  return {
-    image: { pixels: sheet.pixels, width: POSTER_WIDTH, height: POSTER_HEIGHT, palette: season.palette },
-    digest: sha256Hex(hashed),
-    plants: pieces.length,
-  };
+  return { image: sheet.image(season.palette), digest: sheet.digest(), plants: pieces.length };
 }

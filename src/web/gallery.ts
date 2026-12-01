@@ -1,10 +1,12 @@
 import type { GardenRef } from "../codec";
 import { SpanartError } from "../errors";
 import type { RunSet } from "../input";
+import { RECAP_SCALE, composeRecap } from "../recap";
 import { DEFAULT_SEASON, render, seasonOf } from "../render";
+import { encodePng } from "../render/png";
 import { type RunSignals, extractSignals } from "../signals";
 import { type Traits, describeTraits } from "../traits";
-import { el, setStatus } from "./dom";
+import { count, download, el, report, setStatus } from "./dom";
 import { paint } from "./paint";
 import { showPiece } from "./piece-view";
 import { showPoster } from "./poster-view";
@@ -148,6 +150,17 @@ export function wireGallery(): void {
   el("sortSize").addEventListener("click", () => {
     largestFirst = true;
     draw();
+  });
+  el("cardGarden").addEventListener("click", () => {
+    try {
+      // The card of what is on screen. It claims no stretch of time: the page cannot know one.
+      const pieces = tiles.filter((tile) => tile.drawn !== null).map((tile) => tile.drawn!.signals);
+      const recap = composeRecap({ season: seasonId, pieces });
+      download("spanart-card.png", new Blob([new Uint8Array(encodePng(recap.image, RECAP_SCALE))], { type: "image/png" }));
+      count("card");
+    } catch (error) {
+      report("status", error);
+    }
   });
   el("posterGarden").addEventListener("click", () => {
     const pieces = tiles.filter((tile) => tile.drawn !== null).map((tile) => tile.drawn!.signals);
