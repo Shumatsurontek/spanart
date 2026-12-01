@@ -1,5 +1,6 @@
-// The last weeks of Claude Code sessions on this machine, as one garden.
-// Node only: it walks ~/.claude/projects. Nothing here talks to the network.
+// The last weeks of agent sessions on this machine, as one garden.
+// Node only: it walks the folders where Claude Code and Codex keep their logs. Nothing here
+// talks to the network.
 
 import { closeSync, openSync, readSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -25,7 +26,24 @@ export interface MonthPiece {
   order: number;
 }
 
+/** Where an agent keeps its session logs, and how many folders deep under there they sit. */
+export interface SessionSource {
+  name: string;
+  root: string;
+  depth: number;
+}
+
+/** ~/.claude/projects/<project>/*.jsonl and ~/.codex/sessions/<year>/<month>/<day>/*.jsonl. */
+export function defaultSources(home: string): SessionSource[] {
+  return [
+    { name: "Claude Code", root: join(home, ".claude", "projects"), depth: 1 },
+    { name: "Codex", root: join(home, ".codex", "sessions"), depth: 3 },
+  ];
+}
+
 export interface Month {
+  /** Session files in the window, by where they came from. */
+  sources: Map<string, number>;
   files: number;
   /** Files that could not be read, by error code. */
   unreadable: Map<string, number>;
@@ -40,30 +58,34 @@ function bump(counts: Map<string, number>, key: string): void {
   counts.set(key, (counts.get(key) ?? 0) + 1);
 }
 
-/** Session logs modified since `sinceMs`, oldest first. */
-export function findSessionFiles(root: string, sinceMs: number): { path: string; mtimeMs: number }[] {
-  let projects: string[];
-  try {
-    projects = readdirSync(root);
-  } catch {
-    throw new SpanartError("NO_SESSIONS", `no Claude Code sessions at ${root}`);
-  }
+/**
+ * Session logs under `root`, exactly `depth` folders down, modified since `sinceMs`.
+ * Null when the folder does not exist: that agent is not used on this machine.
+ */
+export function findSessionFiles(root: string, sinceMs: number, depth = 1): { path: string; mtimeMs: number }[] | null {
   const files: { path: string; mtimeMs: number }[] = [];
-  for (const project of projects) {
-    const dir = join(root, project);
-    if (!statSync(dir).isDirectory()) continue;
+  const walk = (dir: string, left: number): void => {
     for (const name of readdirSync(dir)) {
-      if (!name.endsWith(".jsonl")) continue;
       const path = join(dir, name);
-      const { mtimeMs } = statSync(path);
-      if (mtimeMs < sinceMs) continue;
+      const stat = statSync(path);
+      if (left > 0) {
+        if (stat.isDirectory()) walk(path, left - 1);
+        continue;
+      }
+      if (!name.endsWith(".jsonl") || stat.mtimeMs < sinceMs) continue;
       if (files.length >= MAX_SESSION_FILES) {
         throw new SpanartError("TOO_MANY_SESSION_FILES", `more than ${MAX_SESSION_FILES} session files in the window`);
       }
-      files.push({ path, mtimeMs });
+      files.push({ path, mtimeMs: stat.mtimeMs });
     }
+  };
+  try {
+    readdirSync(root);
+  } catch {
+    return null;
   }
-  return files.sort((a, b) => a.mtimeMs - b.mtimeMs);
+  walk(root, depth);
+  return files;
 }
 
 /** Read a file line by line in fixed chunks: a session log can exceed 100 MB. */
@@ -88,9 +110,19 @@ export function readRunsFromFile(path: string): RunSet {
   return reader.finish();
 }
 
-export function collectMonth(root: string, days: number, nowMs: number): Month {
-  const files = findSessionFiles(root, nowMs - days * MS_PER_DAY);
-  const month: Month = { files: files.length, unreadable: new Map(), turns: 0, undrawn: new Map(), pieces: [] };
+export function collectMonth(sources: SessionSource[], days: number, nowMs: number): Month {
+  const month: Month = { sources: new Map(), files: 0, unreadable: new Map(), turns: 0, undrawn: new Map(), pieces: [] };
+  const files: { path: string; mtimeMs: number }[] = [];
+  for (const source of sources) {
+    const found = findSessionFiles(source.root, nowMs - days * MS_PER_DAY, source.depth);
+    if (found === null) continue;
+    month.sources.set(source.name, found.length);
+    files.push(...found);
+  }
+  if (month.sources.size === 0) throw new SpanartError("NO_SESSIONS", `no agent sessions at ${sources.map((source) => source.root).join(" or ")}`);
+  // Oldest first, whichever agent wrote them: the garden is in the order the work happened.
+  files.sort((a, b) => a.mtimeMs - b.mtimeMs);
+  month.files = files.length;
   files.forEach((file, fileIndex) => {
     let set: RunSet;
     try {

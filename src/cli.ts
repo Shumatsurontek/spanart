@@ -7,19 +7,20 @@ import { encodePiece } from "./codec";
 import { SpanartError } from "./errors";
 import { type RunSet, readRuns, selectRun } from "./input";
 import { type PieceSpec, buildPiece, pieceImage, verifyPiece } from "./manifest";
-import { DEFAULT_DAYS, type Month, collectMonth, gardenLink } from "./month";
+import { DEFAULT_DAYS, type Month, collectMonth, defaultSources, gardenLink } from "./month";
 import { DEFAULT_SEASON, GRAMMARS, type Grammar, isGrammar, seasonOf } from "./render";
 import { encodePng } from "./render/png";
 import { type RunSignals, extractSignals } from "./signals";
 import { SITE_URL } from "./site";
 import { describeTraits } from "./traits";
 
-const USAGE = `spanart                                       your last 30 days with Claude Code, as a garden
-spanart [--days n] [--dir path] [--no-open]   same, with options
+const USAGE = `spanart                                       your last 30 days with Claude Code and Codex, as a garden
+spanart [--days n] [--dir path] [--no-open]   same, with options (--dir: one folder of Claude Code projects)
 spanart <command>
 
-Input is a Claude Code session log (~/.claude/projects/<project>/<session>.jsonl, one
-piece per turn) or OTLP trace JSON lines from the Collector (one piece per trace).
+Input is a session log of Claude Code (~/.claude/projects/<project>/<session>.jsonl) or of
+Codex (~/.codex/sessions/.../rollout-*.jsonl), one piece per turn; OTLP trace JSON lines
+from the Collector, one piece per trace; or a JSON export of spans.
 
   list <file>                                   runs in a file, with their reduced size
   extract <file> --run <id> [--out f]           canonical signals of one run
@@ -200,8 +201,8 @@ function printMonth(found: Month, days: number): void {
   const top = [...species].sort((a, b) => b[1] - a[1]).slice(0, TOP_SPECIES);
   const largest = found.pieces.reduce((best, piece) => (piece.signals.nodes.length > best.signals.nodes.length ? piece : best));
 
-  console.log(`\nspanart · your last ${days} days with Claude Code\n`);
-  console.log(`  ${found.files} sessions, ${found.turns} turns, ${found.pieces.length} plants`);
+  console.log(`\nspanart · your last ${days} days with ${[...found.sources.keys()].join(" and ")}\n`);
+  console.log(`  ${[...found.sources].map(([name, files]) => `${files} ${name} sessions`).join(", ")}: ${found.turns} turns, ${found.pieces.length} plants`);
   if (found.undrawn.size > 0) console.log(`  not drawn: ${formatCounts(found.undrawn)}`);
   if (found.unreadable.size > 0) console.log(`  sessions skipped: ${formatCounts(found.unreadable)}`);
   console.log(`  ${steps} steps · ${scars} scars · ${top.map(([name, count]) => `${name} ×${count}`).join("  ")}`);
@@ -225,8 +226,9 @@ function openInBrowser(url: string): string {
 function month(flags: Map<string, string>): void {
   const days = Number(flags.get("days") ?? DEFAULT_DAYS);
   if (!Number.isInteger(days) || days < 1 || days > 366) throw new Error("--days is a whole number from 1 to 366");
-  const root = flags.get("dir") ?? join(homedir(), ".claude", "projects");
-  const found = collectMonth(root, days, Date.now());
+  const dir = flags.get("dir");
+  const sources = dir === undefined ? defaultSources(homedir()) : [{ name: "Claude Code", root: dir, depth: 1 }];
+  const found = collectMonth(sources, days, Date.now());
   const { link, kept } = gardenLink(found.pieces, DEFAULT_SEASON);
   printMonth(found, days);
 

@@ -3,9 +3,11 @@
 //
 //   OpenTelemetry trace lines   every line is an object with "resourceSpans"
 //   Claude Code session log     every line is an object with a "type" and a "sessionId"
+//   Codex session log           the first line is an object of type "session_meta"
 //   any other JSON              read whole, by profile or by the generic engine
 
 import { SESSION_ADAPTER_ID, SessionParser } from "./adapters/claude-code";
+import { CODEX_ADAPTER_ID, CodexParser } from "./adapters/codex";
 import { ADAPTER_ID as OTLP_ADAPTER_ID } from "./adapters/genai";
 import { type Json, describeReport } from "./adapters/generic";
 import { readJsonDocument } from "./adapters/profiles";
@@ -30,15 +32,16 @@ export interface RunSet {
   notes: string[];
 }
 
-type Mode = "otlp" | "session" | "json";
+type Mode = "otlp" | "session" | "codex" | "json";
 
 function modeOf(firstLine: string): Mode {
   if (firstLine.includes('"resourceSpans"')) return "otlp";
   // A session log line is a complete object naming its session; anything else that is
   // JSON (one long line, or indented over many) is read whole.
   try {
-    const first = JSON.parse(firstLine) as { type?: unknown; sessionId?: unknown } | null;
+    const first = JSON.parse(firstLine) as { type?: unknown; sessionId?: unknown; payload?: unknown } | null;
     if (first !== null && typeof first === "object" && typeof first.type === "string" && typeof first.sessionId === "string") return "session";
+    if (first !== null && typeof first === "object" && first.type === "session_meta" && typeof first.payload === "object") return "codex";
   } catch {
     // Not a complete object on its own: the first line of an indented document.
   }
@@ -53,6 +56,7 @@ export class RunReader {
   private mode: Mode | null = null;
   private readonly otlpSpans: RawSpan[] = [];
   private readonly session = new SessionParser();
+  private readonly codex = new CodexParser();
   private readonly jsonLines: string[] = [];
   private jsonChars = 0;
 
@@ -63,6 +67,10 @@ export class RunReader {
     }
     if (this.mode === "session") {
       this.session.push(line);
+      return;
+    }
+    if (this.mode === "codex") {
+      this.codex.push(line);
       return;
     }
     if (this.mode === "json") {
@@ -88,7 +96,7 @@ export class RunReader {
       try {
         document = this.jsonLines.filter((line) => line.trim() !== "").map((line) => JSON.parse(line) as Json);
       } catch {
-        throw new SpanartError("UNKNOWN_FORMAT", "this file is not JSON. Accepted: a Claude Code session, OpenTelemetry trace lines, or a JSON export of spans");
+        throw new SpanartError("UNKNOWN_FORMAT", "this file is not JSON. Accepted: a Claude Code or Codex session, OpenTelemetry trace lines, or a JSON export of spans");
       }
     }
     const read = readJsonDocument(document);
@@ -103,6 +111,9 @@ export class RunReader {
         runs: this.session.finish().map((turn) => ({ id: `turn-${turn.ordinal}`, spans: turn.spans })),
         notes: [],
       };
+    }
+    if (this.mode === "codex") {
+      return { adapter: CODEX_ADAPTER_ID, runs: this.codex.finish().map((turn) => ({ id: `turn-${turn.ordinal}`, spans: turn.spans })), notes: [] };
     }
     if (this.mode === null) throw new SpanartError("UNKNOWN_FORMAT", "this file is empty");
     return { adapter: OTLP_ADAPTER_ID, runs: runsByTrace(this.otlpSpans), notes: [] };

@@ -1,7 +1,7 @@
 # Developing spanart
 
-Turn an agent run into a deterministic, verifiable pixel-art piece. Input is a Claude Code
-session log or OpenTelemetry traces. Protocol: [SPEC.md](../SPEC.md). This repo is the off-chain
+Turn an agent run into a deterministic, verifiable pixel-art piece. Input is a Claude Code or
+Codex session log, OpenTelemetry traces, or a JSON export of spans. Protocol: [SPEC.md](../SPEC.md). This repo is the off-chain
 half: capture, signals, render, verify, and the static page that does it all in the browser.
 
 ## Loop
@@ -133,7 +133,8 @@ bun run cli gallery fixtures data
 | `collector/` | Collector config: the allowlist that keeps content off the disk |
 | `src/otlp.ts` | OTLP JSON lines to spans; reads only the allowlisted attributes |
 | `src/adapters/genai.ts` | span to `kind` / `toolClass` |
-| `src/adapters/claude-code.ts` | session log to the same spans, one run per turn |
+| `src/adapters/claude-code.ts`, `src/adapters/codex.ts` | a session log to the same spans, one run per turn |
+| `src/adapters/turns.ts` | what both session adapters share: a turn, and the spans it becomes |
 | `src/adapters/tool-class.ts` | tool name to tool class, shared by both adapters |
 | `src/adapters/generic.ts` | reads any JSON export of a span tree by recognising its fields |
 | `src/adapters/profiles.ts` | exact field maps for formats we hold a real sample of |

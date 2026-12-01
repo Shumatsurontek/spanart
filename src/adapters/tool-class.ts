@@ -17,9 +17,10 @@ const KEYWORDS: ReadonlyArray<readonly [ToolClass, readonly string[]]> = [
 ];
 
 // Names the keywords get wrong: too short to match safely ("ls" is inside "tools" and
-// "skills"), or matching a keyword by accident (a todo list is not a file, stopping a
-// background task is not delegating).
-const EXACT: Record<string, ToolClass> = { ls: "file", todowrite: "other", taskstop: "other" };
+// "skills"), matching a keyword by accident (a todo list is not a file, stopping a
+// background task is not delegating, typing into a running command is not writing a file),
+// or matching none (a patch edits files, an image is one).
+const EXACT: Record<string, ToolClass> = { ls: "file", todowrite: "other", taskstop: "other", write_stdin: "code", apply_patch: "file", view_image: "file" };
 
 export function classifyTool(toolName: string | null): ToolClass {
   if (toolName === null) return "other";

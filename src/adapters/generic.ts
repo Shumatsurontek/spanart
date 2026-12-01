@@ -191,7 +191,7 @@ function refuse(found: Partial<Record<string, string | null>>, missing: string):
     .join(", ");
   throw new SpanartError(
     "UNKNOWN_FORMAT",
-    `this does not read as a span tree: no ${missing}${seen === "" ? "" : ` (found ${seen})`}. Accepted: a Claude Code session, OpenTelemetry trace lines, or a JSON export of spans with an id, a parent and a start time`,
+    `this does not read as a span tree: no ${missing}${seen === "" ? "" : ` (found ${seen})`}. Accepted: a Claude Code or Codex session, OpenTelemetry trace lines, or a JSON export of spans with an id, a parent and a start time`,
   );
 }
 

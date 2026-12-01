@@ -61,6 +61,29 @@ Only types, timestamps, ids, usage, tool names and `is_error` are read. Never te
 
 Measured on 1,701 turns from 153 real session files: 1,697 extract; 4 exceed 512 nodes.
 
+### Codex session log (`codex/0`)
+
+Input is a session file from `~/.codex/sessions/<year>/<month>/<day>/`. One turn is one
+piece, from the `task_started` event to `task_complete` or `turn_aborted`.
+
+- A model call is what the model wrote between two tool results: a run of `response_item`s
+  (reasoning, an assistant message, calls). Its tokens are the figures reported after it; they
+  are repeated across two kinds of record, so the last ones are kept, never added.
+- A `function_call` or `custom_tool_call` and the `..._output` sharing its `call_id` are one
+  tool call. A web or tool search is a call with no separate result.
+- A command's failure is said by an `item_completed` event that does not name its call: it
+  is attributed to the call still waiting for its result.
+- Nearly every tool call is the same `exec`. The same event gives the kind of each command
+  from a closed list (`read`, `list_files`, `search`, `unknown`): a call that only read is
+  classed as file work, one that searched as search, any other as code.
+- Items written outside a turn (context replayed when a session resumes) are not a run.
+
+Only record types, timestamps, call ids, tool names at the call's own level, usage, status and
+command kinds are read. Never a command, an argument, an output or a path.
+
+Measured on 5,191 turns from 923 real session files: every file reads; 5,172 turns extract;
+19 exceed 512 nodes.
+
 ### Any other JSON export of spans (`generic/0`)
 
 Most tracing tools export the same thing under different names. A generic engine finds the

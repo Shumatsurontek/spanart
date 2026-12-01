@@ -231,7 +231,7 @@ describe("what is refused, and why", () => {
   test("a file that is not a trace says which formats are accepted", () => {
     for (const text of ['{"hello": "world"}', "[1, 2, 3]", "just some text", '{"runs": "none"}']) {
       const message = expectCode(() => readRuns(text), "UNKNOWN_FORMAT");
-      expect(message).toContain("Claude Code session");
+      expect(message).toContain("a Claude Code or Codex session");
     }
     expectCode(() => readRuns(""), "UNKNOWN_FORMAT");
     expectCode(() => readRuns("\n\n"), "UNKNOWN_FORMAT");
